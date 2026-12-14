@@ -24,15 +24,21 @@ pub struct AppState {
 
 impl Default for AppState {
     fn default() -> Self {
+        crate::security::inject_toolchains_into_process_env();
         let initial_dir = env::current_dir()
             .ok()
             .filter(|cwd| !commands::workspace::is_installer_binary_dir(cwd))
             .unwrap_or_else(commands::workspace::default_projects_workspace_dir);
-        let initial_sandbox = WorkspaceSandbox::new(initial_dir, CommandPolicy::default()).ok();
+        let provider_config = commands::agent::load_provider_config();
+        let initial_sandbox = WorkspaceSandbox::new(
+            initial_dir,
+            CommandPolicy::from_provider_config(&provider_config),
+        )
+        .ok();
 
         Self {
             sandbox: RwLock::new(initial_sandbox),
-            provider_config: RwLock::new(commands::agent::load_provider_config()),
+            provider_config: RwLock::new(provider_config),
             mcp_registry: Arc::new(RwLock::new(McpRegistry::default())),
             cancel_flag: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
@@ -49,10 +55,14 @@ pub fn run() {
     let state = Arc::new(AppState::default());
     let handle = rt.handle().clone();
 
+    let sessions_peek = gui::state::StudioSessionsFile::load_from_disk();
+    let win_w = sessions_peek.window_width.unwrap_or(1360.0).clamp(480.0, 3840.0);
+    let win_h = sessions_peek.window_height.unwrap_or(860.0).clamp(420.0, 2160.0);
+
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1360.0, 860.0])
-            .with_min_inner_size([960.0, 600.0])
+            .with_inner_size([win_w, win_h])
+            .with_min_inner_size([480.0, 420.0])
             .with_title("Oxide Studio"),
         ..Default::default()
     };

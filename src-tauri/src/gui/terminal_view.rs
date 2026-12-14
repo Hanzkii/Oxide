@@ -160,9 +160,20 @@ impl TerminalViewState {
         self.update(terminal_logs);
 
         ui.vertical(|ui| {
-            // Header Bar with Git Info & Controls
-            ui.horizontal(|ui| {
+            let avail_w = ui.available_width();
+            let avail_h = (ui.available_height() - 78.0_f32).max(100.0_f32);
+            let term_cols = ((avail_w - 24.0_f32) / 7.8_f32).floor().max(40.0_f32) as usize;
+            let term_rows = (avail_h / 17.0_f32).floor().max(6.0_f32) as usize;
+
+            // Header Bar with Git Info & Controls (wraps cleanly on narrow windows)
+            ui.horizontal_wrapped(|ui| {
                 ui.label(egui::RichText::new("Terminal / Logs").strong().color(TEXT_PRIMARY));
+                ui.label(
+                    egui::RichText::new(format!("{}x{}", term_cols, term_rows))
+                        .small()
+                        .monospace()
+                        .color(TEXT_DIM),
+                );
 
                 if let Some(git) = git_status {
                     ui.separator();
@@ -177,19 +188,17 @@ impl TerminalViewState {
                     }
                 }
 
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Clear Logs").clicked() {
-                        terminal_logs.clear();
-                    }
-                });
+                if ui.button("Clear Logs").clicked() {
+                    terminal_logs.clear();
+                }
             });
 
             ui.add_space(4.0);
 
-            // Log Console Area with Windowed Rendering
+            // Log Console Area with Windowed Rendering & Bounded Horizontal Scroll
             nested_panel_frame().show(ui, |ui| {
                 let available_height = (ui.available_height() - 38.0).max(100.0);
-                ScrollArea::vertical()
+                ScrollArea::both()
                     .max_height(available_height)
                     .auto_shrink([false, false])
                     .stick_to_bottom(true)
@@ -243,7 +252,7 @@ impl TerminalViewState {
 
                 let text_edit = egui::TextEdit::singleline(&mut self.cli_input)
                     .hint_text("Enter sandboxed command (e.g. cargo check, git status)...")
-                    .desired_width(ui.available_width() - 80.0);
+                    .desired_width((ui.available_width() - 88.0).max(80.0));
 
                 let response = ui.add_enabled(!self.is_running_cmd, text_edit);
 

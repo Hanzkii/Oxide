@@ -30,7 +30,7 @@ pub const CURATED_MODELS: &[CuratedModelEntry] = &[
         params: "7B",
         size_gb: "4.7 GB",
         min_ram_gb: "8 GB",
-        badge: "[Coding]",
+        badge: "Coding",
         description: "Premier coding assistant with abliterated refusal tuning for unfiltered autonomous code generation.",
     },
     CuratedModelEntry {
@@ -39,7 +39,7 @@ pub const CURATED_MODELS: &[CuratedModelEntry] = &[
         params: "14B",
         size_gb: "9.0 GB",
         min_ram_gb: "16 GB",
-        badge: "[Architect]",
+        badge: "Architect",
         description: "Heavyweight engineering model for architectural decomposition, planning, and multi-file refactoring.",
     },
     CuratedModelEntry {
@@ -48,7 +48,7 @@ pub const CURATED_MODELS: &[CuratedModelEntry] = &[
         params: "7B",
         size_gb: "4.7 GB",
         min_ram_gb: "8 GB",
-        badge: "[Reasoning]",
+        badge: "Reasoning",
         description: "Distilled reasoning model producing extensive verifiable thought chains for complex algorithmic problems.",
     },
     CuratedModelEntry {
@@ -57,7 +57,7 @@ pub const CURATED_MODELS: &[CuratedModelEntry] = &[
         params: "14B",
         size_gb: "9.0 GB",
         min_ram_gb: "16 GB",
-        badge: "[Reasoning]",
+        badge: "Reasoning",
         description: "Large distillation model combining deep algorithmic step-by-step reasoning with structural design.",
     },
     CuratedModelEntry {
@@ -66,7 +66,7 @@ pub const CURATED_MODELS: &[CuratedModelEntry] = &[
         params: "1.5B",
         size_gb: "1.2 GB",
         min_ram_gb: "4 GB",
-        badge: "[Subagent]",
+        badge: "Subagent",
         description: "Blazing fast subagent model ideal for high-throughput linting, testing, and isolated grep exploration.",
     },
     CuratedModelEntry {
@@ -75,7 +75,7 @@ pub const CURATED_MODELS: &[CuratedModelEntry] = &[
         params: "6.7B",
         size_gb: "4.1 GB",
         min_ram_gb: "8 GB",
-        badge: "[Coding]",
+        badge: "Coding",
         description: "Battle-tested coding specialist with broad repository understanding and syntactical accuracy.",
     },
 ];
@@ -458,6 +458,18 @@ impl ModelHubView {
         ctx: &egui::Context,
         state: Arc<AppState>,
         tokio_handle: &tokio::runtime::Handle,
+        total_vram_gb: f32,
+    ) {
+        self.render_model_hub(ui, ctx, state, tokio_handle, total_vram_gb);
+    }
+
+    pub fn render_model_hub(
+        &mut self,
+        ui: &mut Ui,
+        ctx: &egui::Context,
+        state: Arc<AppState>,
+        tokio_handle: &tokio::runtime::Handle,
+        total_vram_gb: f32,
     ) {
         self.update(ctx);
 
@@ -465,363 +477,583 @@ impl ModelHubView {
             state.provider_config.blocking_read().oxide_native_model.clone()
         };
 
-        // Mark installed models as active
         for item in &mut self.installed_models {
             item.is_active = active_native_model.as_deref() == Some(&item.filename);
         }
 
-        ui.vertical(|ui| {
-            // Header Bar
-            ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new("1-Click Model Installer Hub")
-                        .heading()
-                        .color(TEXT_PRIMARY),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Open Models Folder").clicked() {
-                        let _ = crate::commands::agent::open_native_models_folder();
-                    }
-                    if ui.button("Refresh Installed").clicked() {
-                        self.refresh_installed_models();
-                    }
-                });
-            });
+        let hub_card = || {
+            egui::Frame::none()
+                .fill(BG_CARD)
+                .stroke(egui::Stroke::new(1.0, BORDER_COLOR))
+                .rounding(egui::Rounding::same(8.0))
+                .inner_margin(egui::Margin::same(12.0))
+        };
 
-            ui.add_space(4.0);
-            ui.label(
-                egui::RichText::new("Search, download, and manage GGUF models directly from HuggingFace and local storage.")
-                    .color(TEXT_MUTED)
-                    .small(),
-            );
+        let surface_card = || {
+            egui::Frame::none()
+                .fill(BG_SURFACE)
+                .stroke(egui::Stroke::new(1.0, BORDER_COLOR))
+                .rounding(egui::Rounding::same(8.0))
+                .inner_margin(egui::Margin::same(12.0))
+        };
 
-            // Active Download Progress Bar Widget
-            if let Some(ref task) = self.active_download {
-                ui.add_space(6.0);
-                highlighted_card_frame().show(ui, |ui| {
+        let avail_screen_w = ui.available_width();
+        let pad_x = if avail_screen_w < 640.0_f32 { 14.0_f32 } else { 24.0_f32 };
+        egui::Frame::none()
+            .fill(BG_DARK)
+            .inner_margin(egui::Margin::symmetric(pad_x, 18.0_f32))
+            .show(ui, |ui| {
+                ui.vertical(|ui| {
+                    // Header Bar
                     ui.horizontal(|ui| {
-                        ui.add(egui::Spinner::new());
                         ui.label(
-                            egui::RichText::new(&task.display_name)
-                                .strong()
+                            egui::RichText::new("Model Hub")
+                                .size(20.0)
                                 .color(TEXT_PRIMARY),
                         );
-                        ui.label(
-                            egui::RichText::new(format!("{:.1}%", task.progress.percent))
-                                .strong()
-                                .color(ACCENT_BLUE),
-                        );
-
-                        if task.progress.speed_mb_s > 0.0 {
-                            ui.label(
-                                egui::RichText::new(format!("({:.1} MB/s)", task.progress.speed_mb_s))
-                                    .color(ACCENT_CYAN)
-                                    .small(),
-                            );
-                        }
-
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("Cancel Download").clicked() {
-                                task.cancel_flag.store(true, Ordering::Relaxed);
+                            let folder_btn = egui::Button::new(
+                                egui::RichText::new("Open Folder").color(TEXT_SECONDARY).small(),
+                            )
+                            .fill(BG_SURFACE)
+                            .stroke(egui::Stroke::new(1.0, BORDER_COLOR))
+                            .rounding(egui::Rounding::same(6.0));
+                            if ui.add(folder_btn).clicked() {
+                                let _ = crate::commands::agent::open_native_models_folder();
+                            }
+
+                            let refresh_btn = egui::Button::new(
+                                egui::RichText::new("Refresh").color(TEXT_SECONDARY).small(),
+                            )
+                            .fill(BG_SURFACE)
+                            .stroke(egui::Stroke::new(1.0, BORDER_COLOR))
+                            .rounding(egui::Rounding::same(6.0));
+                            if ui.add(refresh_btn).clicked() {
+                                self.refresh_installed_models();
                             }
                         });
                     });
 
                     ui.add_space(4.0);
-
-                    let progress_fraction = (task.progress.percent / 100.0).clamp(0.0, 1.0);
-                    let bar = ProgressBar::new(progress_fraction)
-                        .show_percentage()
-                        .animate(true);
-                    ui.add(bar);
-
-                    ui.add_space(2.0);
                     ui.label(
-                        egui::RichText::new(&task.progress.status)
-                            .color(TEXT_MUTED)
-                            .small(),
+                        egui::RichText::new(
+                            "Search, download, and manage local GGUF models from HuggingFace.",
+                        )
+                        .color(TEXT_MUTED)
+                        .small(),
                     );
-                });
-            }
 
-            if let Some((ref msg, is_err)) = self.status_message {
-                ui.add_space(4.0);
-                let color = if is_err { ACCENT_RED } else { ACCENT_GREEN };
-                let badge = if is_err { "[ERROR]" } else { "[SUCCESS]" };
-                ui.horizontal(|ui| {
-                    ascii_badge(ui, badge, color);
-                    ui.colored_label(color, msg);
-                });
-            }
+                    // Active Download Progress
+                    if let Some(ref task) = self.active_download {
+                        ui.add_space(10.0);
+                        surface_card().show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.add(egui::Spinner::new().size(14.0));
+                                ui.label(
+                                    egui::RichText::new(&task.display_name)
+                                        .strong()
+                                        .color(TEXT_PRIMARY),
+                                );
+                                ui.label(
+                                    egui::RichText::new(format!("{:.1}%", task.progress.percent))
+                                        .color(ACCENT_BLUE)
+                                        .small(),
+                                );
 
-            ui.add_space(6.0);
-            ui.separator();
-            ui.add_space(6.0);
-
-            // Search Bar & Filter Chips
-            card_frame().show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Search Models:").strong());
-
-                    let text_edit = egui::TextEdit::singleline(&mut self.search_query)
-                        .hint_text("Search HuggingFace GGUF models (e.g. qwen, deepseek, coder)...")
-                        .desired_width(ui.available_width() - 120.0);
-
-                    let response = ui.add(text_edit);
-                    let enter_pressed = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-
-                    if (ui.button("Search").clicked() || enter_pressed) && !self.is_searching {
-                        let q = self.search_query.clone();
-                        self.trigger_search(q, tokio_handle);
-                    }
-
-                    if self.is_searching {
-                        ui.add(egui::Spinner::new());
-                    }
-                });
-
-                ui.add_space(6.0);
-
-                // Quick Search Chips
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Quick Filters:").small().color(TEXT_MUTED));
-
-                    if ui.selectable_label(false, "[All Coding]").clicked() {
-                        self.search_query = "coder gguf".to_string();
-                        self.trigger_search(self.search_query.clone(), tokio_handle);
-                    }
-                    if ui.selectable_label(false, "[Qwen 2.5]").clicked() {
-                        self.search_query = "qwen2.5-coder gguf".to_string();
-                        self.trigger_search(self.search_query.clone(), tokio_handle);
-                    }
-                    if ui.selectable_label(false, "[DeepSeek R1]").clicked() {
-                        self.search_query = "deepseek-r1 gguf".to_string();
-                        self.trigger_search(self.search_query.clone(), tokio_handle);
-                    }
-                    if ui.selectable_label(false, "[Abliterated]").clicked() {
-                        self.search_query = "abliterated gguf".to_string();
-                        self.trigger_search(self.search_query.clone(), tokio_handle);
-                    }
-                    if ui.selectable_label(false, "[Fast Subagents]").clicked() {
-                        self.search_query = "qwen2.5 1.5B gguf".to_string();
-                        self.trigger_search(self.search_query.clone(), tokio_handle);
-                    }
-                });
-            });
-
-            ui.add_space(8.0);
-
-            // Two-column or tabbed views: Installed Models & Curated / Search Results
-            ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    // 1. INSTALLED MODELS SECTION
-                    ui.label(
-                        egui::RichText::new("Installed GGUF Models")
-                            .strong()
-                            .color(ACCENT_BLUE),
-                    );
-                    ui.add_space(4.0);
-
-                    if self.installed_models.is_empty() {
-                        card_frame().show(ui, |ui| {
-                            ui.label(
-                                egui::RichText::new("No GGUF models found in your models directory.\nClick 1-Click Install below to download a model.")
-                                    .color(TEXT_MUTED)
-                                    .small(),
-                            );
-                        });
-                    } else {
-                        let mut model_to_delete = None;
-                        let mut model_to_activate = None;
-
-                        for item in &self.installed_models {
-                            card_frame().show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    if item.is_active {
-                                        ascii_badge(ui, "[ACTIVE]", ACCENT_GREEN);
-                                    } else {
-                                        ascii_badge(ui, "[INSTALLED]", TEXT_MUTED);
-                                    }
-
-                                    ui.label(
-                                        egui::RichText::new(&item.filename)
-                                            .strong()
-                                            .color(TEXT_PRIMARY),
-                                    );
-
-                                    ui.label(
-                                        egui::RichText::new(format!("({:.2} GB)", item.size_gb))
-                                            .color(TEXT_MUTED)
-                                            .small(),
-                                    );
-
-                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        if ui.button("Delete").clicked() {
-                                            model_to_delete = Some(item.path.clone());
-                                        }
-
-                                        if !item.is_active {
-                                            if ui.button("Set as Active").clicked() {
-                                                model_to_activate = Some(item.filename.clone());
-                                            }
-                                        }
-                                    });
-                                });
-                            });
-                            ui.add_space(4.0);
-                        }
-
-                        if let Some(path) = model_to_delete {
-                            match std::fs::remove_file(&path) {
-                                Ok(_) => {
-                                    self.refresh_installed_models();
-                                    self.status_message = Some(("Model deleted successfully.".to_string(), false));
-                                }
-                                Err(e) => {
-                                    self.refresh_installed_models();
-                                    self.status_message = Some((
-                                        format!(
-                                            "Cannot delete model: file is locked by running engine. Stop engine first. ({})",
-                                            e
-                                        ),
-                                        true,
-                                    ));
-                                }
-                            }
-                        }
-
-                        if let Some(filename) = model_to_activate {
-                            let mut cfg_guard = state.provider_config.blocking_write();
-                            cfg_guard.oxide_native_model = Some(filename.clone());
-                            cfg_guard.task_routing.architect_model = filename.clone();
-                            cfg_guard.active_provider = ProviderKind::OxideNative;
-                            let _ = crate::commands::agent::save_provider_config(&cfg_guard);
-                            drop(cfg_guard);
-                            self.refresh_installed_models();
-                            self.status_message = Some((
-                                format!("Active model set to {}", filename),
-                                false,
-                            ));
-                        }
-                    }
-
-                    ui.add_space(10.0);
-                    ui.separator();
-                    ui.add_space(6.0);
-
-                    let mut to_download = None;
-
-                    // 2. LIVE SEARCH RESULTS OR CURATED CATALOG
-                    if !self.search_results.is_empty() {
-                        ui.label(
-                            egui::RichText::new(format!("Search Results ({} models found)", self.search_results.len()))
-                                .strong()
-                                .color(ACCENT_CYAN),
-                        );
-                        ui.add_space(4.0);
-
-                        for item in &self.search_results {
-                            card_frame().show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ascii_badge(ui, &format!("[{}]", item.params), ACCENT_BLUE);
-
-                                    if item.is_coding {
-                                        ascii_badge(ui, "[Coding]", ACCENT_GREEN);
-                                    }
-                                    if item.is_reasoning {
-                                        ascii_badge(ui, "[Reasoning]", ACCENT_PURPLE);
-                                    }
-                                    if item.is_uncensored {
-                                        ascii_badge(ui, "[Uncensored]", ACCENT_AMBER);
-                                    }
-
-                                    ui.label(
-                                        egui::RichText::new(&item.name)
-                                            .strong()
-                                            .color(TEXT_PRIMARY),
-                                    );
-
+                                if task.progress.speed_mb_s > 0.0 {
                                     ui.label(
                                         egui::RichText::new(format!(
-                                            "{} | RAM: {} GB",
-                                            item.size_gb, item.min_ram_gb
+                                            "{:.1} MB/s",
+                                            task.progress.speed_mb_s
                                         ))
                                         .color(TEXT_MUTED)
                                         .small(),
                                     );
+                                }
 
-                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        let is_downloading_this = self.active_download.as_ref().map(|d| d.model_id == item.install_id).unwrap_or(false);
-                                        if is_downloading_this {
-                                            ui.add(egui::Spinner::new());
-                                        } else if ui.button("1-Click Install").clicked() {
-                                            to_download = Some((item.install_id.clone(), item.name.clone()));
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let cancel_btn = egui::Button::new(
+                                            egui::RichText::new("Cancel")
+                                                .color(ACCENT_RED)
+                                                .small(),
+                                        )
+                                        .fill(BG_CARD)
+                                        .stroke(egui::Stroke::new(1.0, BORDER_COLOR))
+                                        .rounding(egui::Rounding::same(6.0));
+                                        if ui.add(cancel_btn).clicked() {
+                                            task.cancel_flag.store(true, Ordering::Relaxed);
                                         }
-                                    });
-                                });
-
-                                ui.add_space(2.0);
-                                ui.label(
-                                    egui::RichText::new(&item.summary)
-                                        .color(TEXT_SECONDARY)
-                                        .small(),
+                                    },
                                 );
                             });
+
+                            ui.add_space(6.0);
+
+                            let progress_fraction = (task.progress.percent / 100.0).clamp(0.0, 1.0);
+                            let bar = ProgressBar::new(progress_fraction)
+                                .show_percentage()
+                                .animate(true);
+                            ui.add(bar);
+
                             ui.add_space(4.0);
-                        }
-                    } else {
-                        // Curated Catalog
-                        ui.label(
-                            egui::RichText::new("Curated Verified Models Catalog")
-                                .strong()
-                                .color(ACCENT_CYAN),
-                        );
-                        ui.add_space(4.0);
+                            ui.label(
+                                egui::RichText::new(&task.progress.status)
+                                    .color(TEXT_MUTED)
+                                    .small(),
+                            );
+                        });
+                    }
 
-                        for cur in CURATED_MODELS {
-                            card_frame().show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ascii_badge(ui, cur.badge, ACCENT_BLUE);
-                                    ascii_badge(ui, &format!("[{}]", cur.params), ACCENT_CYAN);
+                    if let Some((ref msg, is_err)) = self.status_message {
+                        ui.add_space(8.0);
+                        let color = if is_err { ACCENT_RED } else { ACCENT_GREEN };
+                        ui.horizontal(|ui| {
+                            let (rect, _) = ui.allocate_exact_size(
+                                egui::vec2(8.0, 8.0),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter().circle_filled(rect.center(), 3.0, color);
+                            ui.label(egui::RichText::new(msg).color(color).small());
+                        });
+                    }
 
+                    ui.add_space(12.0);
+
+                    // Search Bar & Filter Chips
+                    surface_card().show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let text_edit = egui::TextEdit::singleline(&mut self.search_query)
+                                .hint_text("Search HuggingFace GGUF models (e.g. qwen, deepseek, coder)...")
+                                .desired_width(ui.available_width() - 96.0);
+
+                            let response = ui.add(text_edit);
+                            let enter_pressed = response.lost_focus()
+                                && ui.input(|i| i.key_pressed(egui::Key::Enter));
+
+                            let search_btn = egui::Button::new(
+                                egui::RichText::new("Search").color(TEXT_PRIMARY).small(),
+                            )
+                            .fill(BG_CARD)
+                            .stroke(egui::Stroke::new(1.0, BORDER_LIGHT))
+                            .rounding(egui::Rounding::same(6.0))
+                            .min_size(egui::vec2(72.0, 26.0));
+
+                            if (ui.add(search_btn).clicked() || enter_pressed)
+                                && !self.is_searching
+                            {
+                                let q = self.search_query.clone();
+                                self.trigger_search(q, tokio_handle);
+                            }
+
+                            if self.is_searching {
+                                ui.add(egui::Spinner::new().size(14.0));
+                            }
+                        });
+
+                        ui.add_space(8.0);
+
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new("Filters:").small().color(TEXT_DIM));
+
+                            let filters = [
+                                ("Coding", "coder gguf"),
+                                ("Qwen 2.5", "qwen2.5-coder gguf"),
+                                ("DeepSeek R1", "deepseek-r1 gguf"),
+                                ("Abliterated", "abliterated gguf"),
+                                ("Fast Subagents", "qwen2.5 1.5B gguf"),
+                            ];
+
+                            for (label, query) in filters {
+                                let chip = egui::Button::new(
+                                    egui::RichText::new(label).color(TEXT_MUTED).small(),
+                                )
+                                .fill(BG_CARD)
+                                .stroke(egui::Stroke::new(1.0, BORDER_COLOR))
+                                .rounding(egui::Rounding::same(6.0));
+                                if ui.add(chip).clicked() {
+                                    self.search_query = query.to_string();
+                                    self.trigger_search(self.search_query.clone(), tokio_handle);
+                                }
+                            }
+                        });
+                    });
+
+                    ui.add_space(14.0);
+
+                    ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            // 1. INSTALLED MODELS SECTION
+                            ui.label(
+                                egui::RichText::new("Installed Models")
+                                    .strong()
+                                    .color(TEXT_SECONDARY),
+                            );
+                            ui.add_space(6.0);
+
+                            if self.installed_models.is_empty() {
+                                hub_card().show(ui, |ui| {
                                     ui.label(
-                                        egui::RichText::new(cur.name)
-                                            .strong()
-                                            .color(TEXT_PRIMARY),
+                                        egui::RichText::new(
+                                            "No GGUF models installed yet. Install a model below.",
+                                        )
+                                        .color(TEXT_MUTED)
+                                        .small(),
                                     );
+                                });
+                            } else {
+                                let mut model_to_delete = None;
+                                let mut model_to_activate = None;
 
-                                    ui.label(
-                                        egui::RichText::new(format!("{} | Min RAM: {}", cur.size_gb, cur.min_ram_gb))
-                                            .color(TEXT_MUTED)
-                                            .small(),
-                                    );
+                                for item in &self.installed_models {
+                                    hub_card().show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            let dot_color = if item.is_active {
+                                                ACCENT_GREEN
+                                            } else {
+                                                TEXT_DIM
+                                            };
+                                            let (rect, _) = ui.allocate_exact_size(
+                                                egui::vec2(10.0, 10.0),
+                                                egui::Sense::hover(),
+                                            );
+                                            ui.painter().circle_filled(
+                                                rect.center(),
+                                                3.2,
+                                                dot_color,
+                                            );
 
-                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        let is_downloading_this = self.active_download.as_ref().map(|d| d.model_id == cur.repo_id).unwrap_or(false);
-                                        if is_downloading_this {
-                                            ui.add(egui::Spinner::new());
-                                        } else if ui.button("1-Click Install").clicked() {
-                                            to_download = Some((cur.repo_id.to_string(), cur.name.to_string()));
+                                            ui.label(
+                                                egui::RichText::new(&item.filename)
+                                                    .strong()
+                                                    .color(TEXT_PRIMARY),
+                                            );
+
+                                            let est_vram = (item.size_gb * 1.15_f32).max(0.5_f32);
+                                            let vram_label = if total_vram_gb > 0.1_f32 {
+                                                format!(
+                                                    "{:.2} GB (~{:.1} GB / {:.0} GB VRAM)",
+                                                    item.size_gb, est_vram, total_vram_gb
+                                                )
+                                            } else {
+                                                format!("{:.2} GB (~{:.1} GB VRAM)", item.size_gb, est_vram)
+                                            };
+                                            ui.label(
+                                                egui::RichText::new(vram_label)
+                                                    .color(TEXT_MUTED)
+                                                    .small(),
+                                            );
+
+                                            if item.is_active {
+                                                ui.label(
+                                                    egui::RichText::new("Active")
+                                                        .color(ACCENT_GREEN)
+                                                        .small(),
+                                                );
+                                            }
+
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    let del_btn = egui::Button::new(
+                                                        egui::RichText::new("Delete")
+                                                            .color(TEXT_MUTED)
+                                                            .small(),
+                                                    )
+                                                    .fill(BG_SURFACE)
+                                                    .stroke(egui::Stroke::new(1.0, BORDER_COLOR))
+                                                    .rounding(egui::Rounding::same(6.0));
+                                                    if ui.add(del_btn).clicked() {
+                                                        model_to_delete = Some(item.path.clone());
+                                                    }
+
+                                                    if !item.is_active {
+                                                        let act_btn = egui::Button::new(
+                                                            egui::RichText::new("Activate")
+                                                                .color(TEXT_PRIMARY)
+                                                                .small(),
+                                                        )
+                                                        .fill(BG_SURFACE)
+                                                        .stroke(egui::Stroke::new(
+                                                            1.0,
+                                                            BORDER_LIGHT,
+                                                        ))
+                                                        .rounding(egui::Rounding::same(6.0));
+                                                        if ui.add(act_btn).clicked() {
+                                                            model_to_activate =
+                                                                Some(item.filename.clone());
+                                                        }
+                                                    }
+                                                },
+                                            );
+                                        });
+                                    });
+                                    ui.add_space(6.0);
+                                }
+
+                                if let Some(path) = model_to_delete {
+                                    match std::fs::remove_file(&path) {
+                                        Ok(_) => {
+                                            self.refresh_installed_models();
+                                            self.status_message = Some((
+                                                "Model deleted successfully.".to_string(),
+                                                false,
+                                            ));
+                                        }
+                                        Err(e) => {
+                                            self.refresh_installed_models();
+                                            self.status_message = Some((
+                                                format!(
+                                                    "Cannot delete model: file is locked by running engine. Stop engine first. ({})",
+                                                    e
+                                                ),
+                                                true,
+                                            ));
+                                        }
+                                    }
+                                }
+
+                                if let Some(filename) = model_to_activate {
+                                    let mut cfg_guard = state.provider_config.blocking_write();
+                                    cfg_guard.oxide_native_model = Some(filename.clone());
+                                    cfg_guard.task_routing.architect_model = filename.clone();
+                                    cfg_guard.active_provider = ProviderKind::OxideNative;
+                                    let _ = crate::commands::agent::save_provider_config(&cfg_guard);
+                                    drop(cfg_guard);
+                                    self.refresh_installed_models();
+                                    self.status_message = Some((
+                                        format!("Active model set to {}", filename),
+                                        false,
+                                    ));
+                                }
+                            }
+
+                            ui.add_space(16.0);
+
+                            let mut to_download = None;
+
+                            // 2. LIVE SEARCH RESULTS OR CURATED CATALOG
+                            if !self.search_results.is_empty() {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "Search Results ({})",
+                                        self.search_results.len()
+                                    ))
+                                    .strong()
+                                    .color(TEXT_SECONDARY),
+                                );
+                                ui.add_space(6.0);
+
+                                let grid_w = ui.available_width();
+                                let cols: usize = if grid_w >= 1120.0_f32 {
+                                    3
+                                } else if grid_w >= 680.0_f32 {
+                                    2
+                                } else {
+                                    1
+                                };
+                                let gap = 10.0_f32;
+                                let card_w = ((grid_w - gap * (cols.saturating_sub(1) as f32))
+                                    / cols as f32)
+                                    .max(180.0_f32);
+
+                                for row in self.search_results.chunks(cols) {
+                                    ui.horizontal_top(|ui| {
+                                        ui.spacing_mut().item_spacing.x = gap;
+                                        for item in row {
+                                            ui.allocate_ui_with_layout(
+                                                egui::vec2(card_w, 0.0_f32),
+                                                egui::Layout::top_down(egui::Align::LEFT),
+                                                |ui| {
+                                                    ui.set_width(card_w);
+                                                    hub_card().show(ui, |ui| {
+                                                        let inner_w = (card_w - 24.0_f32).max(140.0_f32);
+                                                        ui.set_width(inner_w);
+                                                        ui.add(
+                                                            egui::Label::new(
+                                                                egui::RichText::new(&item.name)
+                                                                    .strong()
+                                                                    .color(TEXT_PRIMARY),
+                                                            )
+                                                            .wrap(),
+                                                        );
+
+                                                        let mut tags = vec![item.params.as_str()];
+                                                        if item.is_coding {
+                                                            tags.push("Coding");
+                                                        }
+                                                        if item.is_reasoning {
+                                                            tags.push("Reasoning");
+                                                        }
+                                                        if item.is_uncensored {
+                                                            tags.push("Uncensored");
+                                                        }
+
+                                                        ui.add(
+                                                            egui::Label::new(
+                                                                egui::RichText::new(format!(
+                                                                    "{} | {} | {} GB RAM",
+                                                                    tags.join(" / "),
+                                                                    item.size_gb,
+                                                                    item.min_ram_gb
+                                                                ))
+                                                                .color(TEXT_MUTED)
+                                                                .small(),
+                                                            )
+                                                            .wrap(),
+                                                        );
+                                                        ui.add_space(4.0_f32);
+                                                        ui.add(
+                                                            egui::Label::new(
+                                                                egui::RichText::new(&item.summary)
+                                                                    .color(TEXT_MUTED)
+                                                                    .small(),
+                                                            )
+                                                            .wrap(),
+                                                        );
+                                                        ui.add_space(8.0_f32);
+
+                                                        let is_downloading_this = self
+                                                            .active_download
+                                                            .as_ref()
+                                                            .map(|d| d.model_id == item.install_id)
+                                                            .unwrap_or(false);
+                                                        if is_downloading_this {
+                                                            ui.add(egui::Spinner::new().size(14.0));
+                                                        } else {
+                                                            let inst_btn = egui::Button::new(
+                                                                egui::RichText::new("Install")
+                                                                    .color(TEXT_PRIMARY)
+                                                                    .small(),
+                                                            )
+                                                            .fill(BG_SURFACE)
+                                                            .stroke(egui::Stroke::new(
+                                                                1.0_f32,
+                                                                BORDER_LIGHT,
+                                                            ))
+                                                            .rounding(egui::Rounding::same(6.0));
+                                                            if ui.add(inst_btn).clicked() {
+                                                                to_download = Some((
+                                                                    item.install_id.clone(),
+                                                                    item.name.clone(),
+                                                                ));
+                                                            }
+                                                        }
+                                                    });
+                                                },
+                                            );
                                         }
                                     });
-                                });
-
-                                ui.add_space(2.0);
+                                    ui.add_space(gap);
+                                }
+                            } else {
                                 ui.label(
-                                    egui::RichText::new(cur.description)
-                                        .color(TEXT_SECONDARY)
-                                        .small(),
+                                    egui::RichText::new("Curated Models")
+                                        .strong()
+                                        .color(TEXT_SECONDARY),
                                 );
-                            });
-                            ui.add_space(4.0);
-                        }
-                    }
+                                ui.add_space(6.0);
 
-                    if let Some((id, name)) = to_download {
-                        self.start_download(id, name, state.clone(), tokio_handle);
-                    }
+                                let grid_w = ui.available_width();
+                                let cols: usize = if grid_w >= 1120.0_f32 {
+                                    3
+                                } else if grid_w >= 680.0_f32 {
+                                    2
+                                } else {
+                                    1
+                                };
+                                let gap = 10.0_f32;
+                                let card_w = ((grid_w - gap * (cols.saturating_sub(1) as f32))
+                                    / cols as f32)
+                                    .max(180.0_f32);
+
+                                for row in CURATED_MODELS.chunks(cols) {
+                                    ui.horizontal_top(|ui| {
+                                        ui.spacing_mut().item_spacing.x = gap;
+                                        for cur in row {
+                                            ui.allocate_ui_with_layout(
+                                                egui::vec2(card_w, 0.0_f32),
+                                                egui::Layout::top_down(egui::Align::LEFT),
+                                                |ui| {
+                                                    ui.set_width(card_w);
+                                                    hub_card().show(ui, |ui| {
+                                                        let inner_w = (card_w - 24.0_f32).max(140.0_f32);
+                                                        ui.set_width(inner_w);
+                                                        ui.add(
+                                                            egui::Label::new(
+                                                                egui::RichText::new(cur.name)
+                                                                    .strong()
+                                                                    .color(TEXT_PRIMARY),
+                                                            )
+                                                            .wrap(),
+                                                        );
+                                                        ui.add(
+                                                            egui::Label::new(
+                                                                egui::RichText::new(format!(
+                                                                    "{} / {} | {} | Min RAM {}",
+                                                                    cur.badge,
+                                                                    cur.params,
+                                                                    cur.size_gb,
+                                                                    cur.min_ram_gb
+                                                                ))
+                                                                .color(TEXT_MUTED)
+                                                                .small(),
+                                                            )
+                                                            .wrap(),
+                                                        );
+                                                        ui.add_space(4.0_f32);
+                                                        ui.add(
+                                                            egui::Label::new(
+                                                                egui::RichText::new(cur.description)
+                                                                    .color(TEXT_MUTED)
+                                                                    .small(),
+                                                            )
+                                                            .wrap(),
+                                                        );
+                                                        ui.add_space(8.0_f32);
+
+                                                        let is_downloading_this = self
+                                                            .active_download
+                                                            .as_ref()
+                                                            .map(|d| d.model_id == cur.repo_id)
+                                                            .unwrap_or(false);
+                                                        if is_downloading_this {
+                                                            ui.add(egui::Spinner::new().size(14.0));
+                                                        } else {
+                                                            let inst_btn = egui::Button::new(
+                                                                egui::RichText::new("Install")
+                                                                    .color(TEXT_PRIMARY)
+                                                                    .small(),
+                                                            )
+                                                            .fill(BG_SURFACE)
+                                                            .stroke(egui::Stroke::new(
+                                                                1.0_f32,
+                                                                BORDER_LIGHT,
+                                                            ))
+                                                            .rounding(egui::Rounding::same(6.0));
+                                                            if ui.add(inst_btn).clicked() {
+                                                                to_download = Some((
+                                                                    cur.repo_id.to_string(),
+                                                                    cur.name.to_string(),
+                                                                ));
+                                                            }
+                                                        }
+                                                    });
+                                                },
+                                            );
+                                        }
+                                    });
+                                    ui.add_space(gap);
+                                }
+                            }
+
+                            if let Some((id, name)) = to_download {
+                                self.start_download(id, name, state.clone(), tokio_handle);
+                            }
+                        });
                 });
-        });
+            });
     }
 }

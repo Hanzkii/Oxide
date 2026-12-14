@@ -30,7 +30,7 @@ impl Default for SidebarState {
         Self {
             left_collapsed: false,
             left_tab: LeftSidebarTab::Files,
-            right_collapsed: false,
+            right_collapsed: true,
             right_tab: RightSidebarTab::Subagents,
             terminal_drawer_open: false,
         }
@@ -124,6 +124,39 @@ pub struct StudioSessionsFile {
     pub active_project_id: Option<String>,
     #[serde(default, alias = "activeConvId")]
     pub active_conv_id: Option<String>,
+    #[serde(default)]
+    pub window_width: Option<f32>,
+    #[serde(default)]
+    pub window_height: Option<f32>,
+    #[serde(default)]
+    pub left_collapsed: Option<bool>,
+    #[serde(default)]
+    pub right_collapsed: Option<bool>,
+    #[serde(default)]
+    pub selected_model_preset: Option<String>,
+}
+
+/// Generates a concise 3-5 word conversation title from the user's first prompt.
+pub fn auto_title_from_prompt(prompt: &str) -> String {
+    let cleaned = prompt
+        .trim()
+        .trim_start_matches('/')
+        .replace('\n', " ");
+    let words: Vec<&str> = cleaned
+        .split_whitespace()
+        .filter(|w| !w.starts_with('@'))
+        .take(5)
+        .collect();
+    if words.is_empty() {
+        "New Conversation".to_string()
+    } else {
+        let mut title = words.join(" ");
+        if title.len() > 42 {
+            title.truncate(39);
+            title.push_str("...");
+        }
+        title
+    }
 }
 
 impl StudioSessionsFile {

@@ -81,9 +81,14 @@ impl BoundedTerminalExecutor {
     ) -> OxideResult<CommandExecutionResult> {
         let start = Instant::now();
 
-        let mut process = Command::new(&cmd.program);
+        #[cfg(target_os = "windows")]
+        let (spawn_program, spawn_args) = Self::resolve_windows_spawn(&cmd.program, &cmd.args);
+        #[cfg(not(target_os = "windows"))]
+        let (spawn_program, spawn_args) = (cmd.program.clone(), cmd.args.clone());
+
+        let mut process = Command::new(&spawn_program);
         process
-            .args(&cmd.args)
+            .args(&spawn_args)
             .current_dir(&cmd.working_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -97,6 +102,8 @@ impl BoundedTerminalExecutor {
         for env_key in &cmd.scrubbed_env_keys {
             process.env_remove(env_key);
         }
+
+        crate::security::apply_toolchain_env(&mut process);
 
         // On Windows, prevent flashing console windows when spawning background CLI tools
         #[cfg(target_os = "windows")]
@@ -181,5 +188,57 @@ impl BoundedTerminalExecutor {
             text.push_str("\n...[output truncated by Oxide security boundary]...");
         }
         (text, truncated)
+    }
+
+    /// On Windows, `CreateProcess` (`Command::new`) cannot directly spawn `.cmd` or `.bat` shims
+    /// like `npm.cmd`, `npx.cmd`, `yarn.cmd`, or `code.cmd`. Resolve `.exe` first, then `.cmd`/`.bat`
+    /// across `PATH` and discovered toolchain directories, wrapping batch shims via `cmd /C`.
+    #[cfg(target_os = "windows")]
+    pub fn resolve_windows_spawn(program: &str, args: &[String]) -> (String, Vec<String>) {
+        let lower = program.to_ascii_lowercase();
+        if lower == "cmd" || lower == "cmd.exe" {
+            return (program.to_string(), args.to_vec());
+        }
+        if lower.ends_with(".cmd") || lower.ends_with(".bat") {
+            let mut wrapped = vec!["/C".to_string(), program.to_string()];
+            wrapped.extend(args.iter().cloned());
+            return ("cmd".to_string(), wrapped);
+        }
+        if lower.ends_with(".exe") || Path::new(program).is_file() {
+            return (program.to_string(), args.to_vec());
+        }
+
+        let mut search_dirs = crate::security::discover_system_toolchains()
+            .extra_path_dirs
+            .clone();
+        if let Some(path_os) = std::env::var_os("PATH") {
+            for p in std::env::split_paths(&path_os) {
+                if !search_dirs.contains(&p) {
+                    search_dirs.push(p);
+                }
+            }
+        }
+
+        for dir in &search_dirs {
+            let exe_cand = dir.join(format!("{}.exe", program));
+            if exe_cand.is_file() {
+                return (exe_cand.to_string_lossy().to_string(), args.to_vec());
+            }
+        }
+        for dir in &search_dirs {
+            for ext in ["cmd", "bat"] {
+                let script_cand = dir.join(format!("{}.{}", program, ext));
+                if script_cand.is_file() {
+                    let mut wrapped = vec![
+                        "/C".to_string(),
+                        script_cand.to_string_lossy().to_string(),
+                    ];
+                    wrapped.extend(args.iter().cloned());
+                    return ("cmd".to_string(), wrapped);
+                }
+            }
+        }
+
+        (program.to_string(), args.to_vec())
     }
 }

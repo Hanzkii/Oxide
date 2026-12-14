@@ -51,6 +51,18 @@ const DEFAULT_ALLOWED_BINARIES: &[&str] = &[
     "go",
     "make",
     "cmake",
+    "ninja",
+    "cl",
+    "msbuild",
+    "nmake",
+    "g++",
+    "gcc",
+    "clang",
+    "clang++",
+    "cmd",
+    "powershell",
+    "pwsh",
+    "code",
     "rg",
     "grep",
     "find",
@@ -69,7 +81,7 @@ const DEFAULT_ALLOWED_BINARIES: &[&str] = &[
     "test",
 ];
 
-/// Explicitly prohibited binaries and privilege escalation utilities.
+/// Explicitly prohibited binaries and privilege escalation utilities (never allowed).
 const BLOCKED_BINARIES: &[&str] = &[
     "sudo",
     "su",
@@ -102,9 +114,6 @@ const BLOCKED_BINARIES: &[&str] = &[
     "sftp",
     "ftp",
     "telnet",
-    "powershell",
-    "pwsh",
-    "cmd",
     "bash",
     "sh",
     "zsh",
@@ -114,6 +123,10 @@ const BLOCKED_BINARIES: &[&str] = &[
     "netsh",
     "wmic",
 ];
+
+/// System package managers / installers: blocked in non-Turbo modes, and in Turbo mode
+/// only permitted when the requested app/toolchain is NOT already installed on the machine.
+const INSTALLER_BINARIES: &[&str] = &["winget", "choco", "chocolatey", "scoop", "msiexec"];
 
 /// Shell metacharacters rejected in direct argv execution to prevent command chaining
 /// and subshell injection (`;`, `&&`, `||`, `` ` ``, `$()`, `|`, `>`, `<`).
@@ -134,6 +147,8 @@ pub struct CommandPolicy {
     pub timeout_secs: u64,
     pub max_output_bytes: usize,
     pub allow_network_commands: bool,
+    pub allow_local_scripts: bool,
+    pub allow_shell_chaining: bool,
 }
 
 impl Default for CommandPolicy {
@@ -146,7 +161,96 @@ impl Default for CommandPolicy {
             timeout_secs: DEFAULT_COMMAND_TIMEOUT_SECS,
             max_output_bytes: MAX_OUTPUT_BYTES,
             allow_network_commands: false,
+            allow_local_scripts: true,
+            allow_shell_chaining: false,
         }
+    }
+}
+
+impl CommandPolicy {
+    /// Returns the sorted default allowlist of developer binaries.
+    pub fn default_binary_list() -> Vec<String> {
+        let mut list: Vec<String> = DEFAULT_ALLOWED_BINARIES
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
+        list.sort();
+        list
+    }
+
+    /// Returns true if the binary name is explicitly prohibited by Oxide security policy.
+    pub fn is_blocked_binary(name: &str) -> bool {
+        let norm = Path::new(name.trim())
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(name.trim())
+            .to_lowercase();
+        BLOCKED_BINARIES.contains(&norm.as_str()) || INSTALLER_BINARIES.contains(&norm.as_str())
+    }
+
+    /// If an installer command targets a toolchain that is already installed on the system,
+    /// returns `Some((tool_name, installed_path))` so it can be blocked without reinstalling.
+    pub fn find_already_installed_target(command_line: &str) -> Option<(&'static str, String)> {
+        let lower = command_line.to_lowercase();
+        let toolchains = crate::security::discover_system_toolchains();
+        let aliases: &[(&str, &[&str])] = &[
+            ("cmake", &["cmake", "kitware.cmake"]),
+            ("node", &["nodejs", "openjs.nodejs", "node"]),
+            ("npm", &["npm"]),
+            ("python", &["python", "python.python"]),
+            ("cargo", &["rust", "rustup", "rustlang.rust"]),
+            ("rustc", &["rustc"]),
+            ("cl (MSVC)", &["visualstudio", "buildtools", "msvc", "vc++"]),
+            ("msbuild", &["msbuild"]),
+            ("ninja", &["ninja", "ninja-build"]),
+            ("git", &["git.git", "git"]),
+            ("vscode", &["vscode", "visualstudiocode", "microsoft.visualstudiocode"]),
+            ("g++", &["mingw", "msys2", "gcc", "g++"]),
+            ("clang++", &["llvm", "clang"]),
+        ];
+
+        for (tc_name, patterns) in aliases {
+            if patterns.iter().any(|p| lower.contains(p)) {
+                if let Some(entry) = toolchains.tools.iter().find(|t| t.name == *tc_name) {
+                    return Some((*tc_name, entry.binary_path.display().to_string()));
+                }
+            }
+        }
+        None
+    }
+
+    /// Builds a CommandPolicy from persisted ProviderConfig, merging/using custom allowed binaries
+    /// while still enforcing the hard-blocked binary list.
+    pub fn from_provider_config(config: &crate::llm::ProviderConfig) -> Self {
+        let mut policy = Self::default();
+        policy.allow_local_scripts = config.allow_local_project_scripts;
+        policy.allow_shell_chaining =
+            config.security_mode == crate::llm::SecurityReviewMode::Turbo;
+        if let Some(ref custom) = config.permitted_terminal_binaries {
+            let cleaned: HashSet<String> = custom
+                .iter()
+                .filter_map(|raw| {
+                    let trimmed = raw.trim();
+                    if trimmed.is_empty() {
+                        return None;
+                    }
+                    let norm = Path::new(trimmed)
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or(trimmed)
+                        .to_lowercase();
+                    if norm.is_empty() || BLOCKED_BINARIES.contains(&norm.as_str()) {
+                        None
+                    } else {
+                        Some(norm)
+                    }
+                })
+                .collect();
+            if !cleaned.is_empty() {
+                policy.allowed_binaries = cleaned;
+            }
+        }
+        policy
     }
 }
 
@@ -332,14 +436,91 @@ impl WorkspaceSandbox {
             ));
         }
 
-        // Reject raw shell metacharacters / command chaining tokens
-        for forbidden in FORBIDDEN_SHELL_TOKENS {
-            if trimmed.contains(forbidden) {
+        // Reject raw shell metacharacters / command chaining tokens unless Turbo mode permits safe workspace chaining
+        let has_shell_tokens = FORBIDDEN_SHELL_TOKENS.iter().any(|t| trimmed.contains(t));
+        if has_shell_tokens {
+            if !self.policy.allow_shell_chaining {
+                let first_tok = FORBIDDEN_SHELL_TOKENS
+                    .iter()
+                    .find(|t| trimmed.contains(**t))
+                    .copied()
+                    .unwrap_or(";");
                 return Err(OxideError::SecurityViolation(format!(
                     "Shell chaining/redirection token '{}' is prohibited inside bounded agent commands. Execute single atomic tool commands instead.",
-                    forbidden
+                    first_tok
                 )));
             }
+
+            // Even in Turbo mode, block subshell injection, path traversal, out-of-workspace paths, and prohibited binaries
+            for sub_tok in ["`", "$(", "${"] {
+                if trimmed.contains(sub_tok) {
+                    return Err(OxideError::SecurityViolation(format!(
+                        "Subshell substitution '{}' is prohibited even in Turbo mode.",
+                        sub_tok
+                    )));
+                }
+            }
+            if trimmed.contains("..") {
+                return Err(OxideError::SecurityViolation(
+                    "Path traversal ('..') is prohibited inside workspace commands.".to_string(),
+                ));
+            }
+            for tok in Self::split_command_tokens(trimmed)? {
+                if tok.contains(":\\") || tok.contains(":/") || tok.starts_with("\\\\") {
+                    let path_part = tok.split_once('=').map(|(_, v)| v).unwrap_or(tok.as_str());
+                    self.validate_path_in_workspace(Path::new(path_part))?;
+                }
+            }
+            let lower_full = trimmed.to_lowercase();
+            for blocked in BLOCKED_BINARIES {
+                if lower_full
+                    .split(|c: char| !c.is_alphanumeric() && c != '_')
+                    .any(|w| w == *blocked)
+                {
+                    return Err(OxideError::SecurityViolation(format!(
+                        "Binary '{}' is explicitly blocked by Oxide security policy (even in Turbo mode).",
+                        blocked
+                    )));
+                }
+            }
+            for installer in INSTALLER_BINARIES {
+                if lower_full
+                    .split(|c: char| !c.is_alphanumeric() && c != '_')
+                    .any(|w| w == *installer)
+                {
+                    if let Some((tool_name, path)) = CommandPolicy::find_already_installed_target(trimmed) {
+                        return Err(OxideError::SecurityViolation(format!(
+                            "Skipped installer '{}': '{}' is already installed at '{}'. Use the existing installation.",
+                            installer, tool_name, path
+                        )));
+                    }
+                }
+            }
+
+            let working_dir = match sub_dir {
+                Some(dir) => self.validate_path_in_workspace(dir)?,
+                None => self.canonical_root.clone(),
+            };
+
+            #[cfg(windows)]
+            let (program, args) = (
+                "cmd".to_string(),
+                vec!["/C".to_string(), trimmed.to_string()],
+            );
+            #[cfg(not(windows))]
+            let (program, args) = (
+                "sh".to_string(),
+                vec!["-c".to_string(), trimmed.to_string()],
+            );
+
+            return Ok(SanitizedCommand {
+                program,
+                args,
+                working_dir,
+                scrubbed_env_keys: SCRUBBED_ENV_VARS.to_vec(),
+                timeout: Duration::from_secs(self.policy.timeout_secs),
+                max_output_bytes: self.policy.max_output_bytes,
+            });
         }
 
         let tokens = Self::split_command_tokens(trimmed)?;
@@ -351,6 +532,70 @@ impl WorkspaceSandbox {
 
         let raw_program = &tokens[0];
         let args = tokens[1..].to_vec();
+
+        // Permit relative .bat / .cmd / .ps1 scripts inside the active project root when enabled
+        let lower_prog = raw_program.to_ascii_lowercase();
+        let is_local_script = lower_prog.ends_with(".bat")
+            || lower_prog.ends_with(".cmd")
+            || lower_prog.ends_with(".ps1");
+        if is_local_script {
+            if !self.policy.allow_local_scripts {
+                return Err(OxideError::SecurityViolation(format!(
+                    "Local project script '{}' is disabled by CommandPolicy (enable 'Allow Local Project Scripts' in Settings -> Governor)",
+                    raw_program
+                )));
+            }
+            let script_path = Path::new(raw_program);
+            if script_path.is_absolute() {
+                return Err(OxideError::SecurityViolation(format!(
+                    "Local script '{}' must be a relative path inside the workspace",
+                    raw_program
+                )));
+            }
+            let resolved_script = self.validate_path_in_workspace(script_path)?;
+            if !resolved_script.is_file() {
+                return Err(OxideError::WorkspaceError(format!(
+                    "Local script '{}' does not exist in workspace",
+                    raw_program
+                )));
+            }
+            let rel_display = resolved_script
+                .strip_prefix(&self.canonical_root)
+                .unwrap_or(&resolved_script)
+                .to_string_lossy()
+                .to_string();
+
+            self.audit_arguments("local_script", &args)?;
+            let working_dir = match sub_dir {
+                Some(dir) => self.validate_path_in_workspace(dir)?,
+                None => self.canonical_root.clone(),
+            };
+
+            let (program, mut wrapped_args) = if lower_prog.ends_with(".ps1") {
+                (
+                    "powershell".to_string(),
+                    vec![
+                        "-NoProfile".to_string(),
+                        "-ExecutionPolicy".to_string(),
+                        "Bypass".to_string(),
+                        "-File".to_string(),
+                        rel_display,
+                    ],
+                )
+            } else {
+                ("cmd".to_string(), vec!["/C".to_string(), rel_display])
+            };
+            wrapped_args.extend(args);
+
+            return Ok(SanitizedCommand {
+                program,
+                args: wrapped_args,
+                working_dir,
+                scrubbed_env_keys: SCRUBBED_ENV_VARS.to_vec(),
+                timeout: Duration::from_secs(self.policy.timeout_secs),
+                max_output_bytes: self.policy.max_output_bytes,
+            });
+        }
 
         // Extract base executable name (strip any path or `.exe` suffix for policy check)
         let program_path = Path::new(raw_program);
@@ -367,11 +612,49 @@ impl WorkspaceSandbox {
             .unwrap_or(raw_program)
             .to_lowercase();
 
+        if raw_program.to_ascii_lowercase().ends_with(".exe")
+            && (normalized_bin.contains("setup") || normalized_bin.contains("installer"))
+        {
+            return Err(OxideError::SecurityViolation(format!(
+                "Installer executable '{}' is prohibited. Use pre-installed toolchains or ask the user.",
+                raw_program
+            )));
+        }
+
         if BLOCKED_BINARIES.contains(&normalized_bin.as_str()) {
             return Err(OxideError::SecurityViolation(format!(
                 "Binary '{}' is explicitly blocked by Oxide security policy",
                 normalized_bin
             )));
+        }
+
+        if INSTALLER_BINARIES.contains(&normalized_bin.as_str()) {
+            if !self.policy.allow_shell_chaining {
+                return Err(OxideError::SecurityViolation(format!(
+                    "Installer '{}' is blocked outside Turbo (Autonomous) mode.",
+                    normalized_bin
+                )));
+            }
+            if let Some((tool_name, path)) = CommandPolicy::find_already_installed_target(trimmed) {
+                return Err(OxideError::SecurityViolation(format!(
+                    "Skipped installer '{}': '{}' is already installed at '{}'. Use the existing installation.",
+                    normalized_bin, tool_name, path
+                )));
+            }
+            // Verify arguments stay strictly inside the workspace
+            self.audit_arguments(&normalized_bin, &args)?;
+            let working_dir = match sub_dir {
+                Some(dir) => self.validate_path_in_workspace(dir)?,
+                None => self.canonical_root.clone(),
+            };
+            return Ok(SanitizedCommand {
+                program: normalized_bin,
+                args,
+                working_dir,
+                scrubbed_env_keys: SCRUBBED_ENV_VARS.to_vec(),
+                timeout: Duration::from_secs(self.policy.timeout_secs),
+                max_output_bytes: self.policy.max_output_bytes,
+            });
         }
 
         if !self.policy.allowed_binaries.contains(&normalized_bin) {
@@ -401,6 +684,14 @@ impl WorkspaceSandbox {
 
     fn audit_arguments(&self, binary: &str, args: &[String]) -> OxideResult<()> {
         for arg in args {
+            // Allow standard Windows cmd.exe short switch flags like /C, /K, /Q, /S
+            if binary == "cmd"
+                && arg.starts_with('/')
+                && arg.len() <= 3
+                && arg[1..].chars().all(|c| c.is_ascii_alphabetic())
+            {
+                continue;
+            }
             // Check if any argument looks like a path or contains `..`
             if arg.contains("..") || arg.starts_with('/') || arg.starts_with('\\') || arg.contains(":\\") {
                 // Allow standard flags like `--out-dir=../dist` only if the path part resolves inside workspace
@@ -410,6 +701,27 @@ impl WorkspaceSandbox {
                     arg.as_str()
                 };
                 self.validate_path_in_workspace(Path::new(path_part))?;
+            }
+        }
+
+        // In non-Turbo mode, block invoking system installers via cmd/powershell; in Turbo mode, block only if already installed
+        if matches!(binary, "cmd" | "powershell" | "pwsh") {
+            let joined = args.join(" ").to_lowercase();
+            for installer in INSTALLER_BINARIES {
+                if joined.split(|c: char| !c.is_alphanumeric()).any(|t| t == *installer) {
+                    if !self.policy.allow_shell_chaining {
+                        return Err(OxideError::SecurityViolation(format!(
+                            "System installer '{}' is blocked outside Turbo (Autonomous) mode.",
+                            installer
+                        )));
+                    }
+                    if let Some((tool_name, path)) = CommandPolicy::find_already_installed_target(&joined) {
+                        return Err(OxideError::SecurityViolation(format!(
+                            "Skipped installer '{}': '{}' is already installed at '{}'. Use the existing installation.",
+                            installer, tool_name, path
+                        )));
+                    }
+                }
             }
         }
 
@@ -518,5 +830,63 @@ mod tests {
         assert!(sandbox
             .sanitize_command("cat ../../etc/passwd", None)
             .is_err());
+    }
+
+    #[test]
+    fn allows_local_workspace_scripts_and_blocks_traversal() {
+        let temp_dir = env::temp_dir().join("oxide_sandbox_scripts_test");
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        std::fs::write(temp_dir.join("build.bat"), "@echo off\r\necho ok\r\n").unwrap();
+
+        let sandbox = WorkspaceSandbox::new(&temp_dir, CommandPolicy::default()).unwrap();
+        let ok_cmd = sandbox.sanitize_command("build.bat", None).unwrap();
+        assert_eq!(ok_cmd.program, "cmd");
+        assert_eq!(ok_cmd.args, vec!["/C", "build.bat"]);
+
+        let dot_cmd = sandbox.sanitize_command("./build.bat", None).unwrap();
+        assert_eq!(dot_cmd.program, "cmd");
+        assert_eq!(dot_cmd.args, vec!["/C", "build.bat"]);
+
+        assert!(sandbox.sanitize_command("../evil.bat", None).is_err());
+        assert!(sandbox.sanitize_command("cmd /C echo ok", None).is_ok());
+        assert!(sandbox.sanitize_command("powershell -Command Get-Date", None).is_ok());
+        assert!(sandbox.sanitize_command("winget install Kitware.CMake", None).is_err());
+        assert!(sandbox.sanitize_command("choco install nodejs", None).is_err());
+        assert!(sandbox.sanitize_command("cmd /C winget install cmake", None).is_err());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn turbo_mode_allows_safe_chained_builds_but_blocks_installers_and_traversal() {
+        let temp_dir = env::temp_dir().join("oxide_sandbox_turbo_test");
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        std::fs::create_dir_all(&temp_dir).unwrap();
+
+        let mut policy = CommandPolicy::default();
+        policy.allow_shell_chaining = true;
+        let sandbox = WorkspaceSandbox::new(&temp_dir, policy).unwrap();
+
+        let chained = sandbox
+            .sanitize_command("cd MyCppProject && cmake . && cmake --build . --config Release", None)
+            .unwrap();
+        assert_eq!(chained.program, "cmd");
+        assert_eq!(chained.args[0], "/C");
+
+        assert!(sandbox
+            .sanitize_command("cd .. && cmake .", None)
+            .is_err());
+        assert!(sandbox
+            .sanitize_command("type C:\\Windows\\System32\\drivers\\etc\\hosts && echo ok", None)
+            .is_err());
+        assert!(sandbox
+            .sanitize_command("cmake . && winget install Kitware.CMake", None)
+            .is_err());
+        assert!(sandbox
+            .sanitize_command("winget install SomeBrandNewMissingToolXYZ123", None)
+            .is_ok());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

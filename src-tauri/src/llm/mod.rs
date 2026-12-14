@@ -195,6 +195,8 @@ pub struct ProviderConfig {
     pub allow_internet_access: bool,
     #[serde(default = "default_true")]
     pub enforce_workspace_sandbox: bool,
+    #[serde(default = "default_true")]
+    pub allow_local_project_scripts: bool,
     #[serde(default)]
     pub permitted_terminal_binaries: Option<Vec<String>>,
 }
@@ -246,6 +248,7 @@ impl Default for ProviderConfig {
             security_mode: SecurityReviewMode::Turbo,
             allow_internet_access: true,
             enforce_workspace_sandbox: true,
+            allow_local_project_scripts: true,
             permitted_terminal_binaries: None,
         }
     }

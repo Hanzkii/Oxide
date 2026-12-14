@@ -1,1363 +1,1045 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>OXIDE STUDIO // Local-First Autonomous AI Agent IDE</title>
-    <link rel="icon" type="image/svg+xml" href="./docs/oxide-logo.svg" />
-    <style>
-      :root {
-        --bg-void: #090808;
-        --bg-panel: #111010;
-        --bg-card: #171413;
-        --bg-elevated: #211c1a;
-        --rust-core: #c84b20;
-        --rust-bright: #f26c3a;
-        --rust-ember: #ff944d;
-        --rust-deep: #6b220b;
-        --text-main: #ede6e1;
-        --text-dim: #a3958d;
-        --text-muted: #6e6059;
-        --border-iron: #2d2420;
-        --border-rust: rgba(242, 108, 58, 0.42);
-        --green: #4ade80;
-        --cyan: #38bdf8;
-        --purple: #c084fc;
-        --red: #f87171;
-      }
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Oxide Studio — Local-First Autonomous AI Coding Studio in Rust</title>
+  <meta name="description" content="Local-first autonomous AI coding studio built in Rust. Multi-agent orchestration, native GGUF inference (CUDA, Vulkan/ROCm, DirectML), sandboxed execution, and live hardware telemetry." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-canvas: #0B0D10;
+      --bg-panel: #11141B;
+      --bg-card: #161A22;
+      --bg-card-hover: #1C212C;
+      --border-hairline: rgba(255, 255, 255, 0.08);
+      --border-light: rgba(255, 255, 255, 0.14);
+      --text-primary: #F3F4F6;
+      --text-secondary: #9CA3AF;
+      --text-muted: #6B7280;
+      --accent-blue: #3B82F6;
+      --accent-blue-soft: rgba(59, 130, 246, 0.14);
+      --accent-green: #22C55E;
+      --accent-purple: #A855F7;
+      --accent-cyan: #06B6D4;
+      --accent-amber: #F59E0B;
+    }
 
-      * {
-        box-sizing: border-box;
-        margin: 0;
-        padding: 0;
-      }
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
 
-      html {
-        scroll-behavior: smooth;
-      }
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
 
-      body {
-        background-color: var(--bg-void);
-        background-image:
-          radial-gradient(circle at 18% 12%, rgba(200, 75, 32, 0.14), transparent 38%),
-          radial-gradient(circle at 82% 28%, rgba(255, 148, 77, 0.08), transparent 42%),
-          linear-gradient(180deg, #0b0908 0%, #090808 100%);
-        color: var(--text-main);
-        font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        line-height: 1.6;
-        overflow-x: hidden;
-      }
+    body {
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      overflow-x: hidden;
+      line-height: 1.6;
+    }
 
-      code, pre, .mono {
-        font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
-      }
+    code, pre, .mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
 
-      /* Keyframe Animations */
-      @keyframes pulseGlow {
-        0%, 100% {
-          filter: drop-shadow(0 0 18px rgba(242, 108, 58, 0.35));
-        }
-        50% {
-          filter: drop-shadow(0 0 34px rgba(255, 148, 77, 0.7));
-        }
-      }
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
 
-      @keyframes gaugeSweep {
-        0%, 100% {
-          transform: rotate(-18deg);
-        }
-        50% {
-          transform: rotate(38deg);
-        }
-      }
+    /* Ambient Hero Backdrop */
+    .ambient-grid {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background-image:
+        radial-gradient(circle at 50% -10%, rgba(59, 130, 246, 0.16), transparent 52%),
+        radial-gradient(circle at 82% 22%, rgba(168, 85, 247, 0.08), transparent 40%),
+        radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 28px 28px;
+      mask-image: linear-gradient(to bottom, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.35) 65%, transparent 100%);
+    }
 
-      @keyframes floatSlow {
-        0%, 100% {
-          transform: translateY(0px);
-        }
-        50% {
-          transform: translateY(-6px);
-        }
-      }
+    .container {
+      width: 100%;
+      max-width: 1160px;
+      margin: 0 auto;
+      padding: 0 24px;
+      position: relative;
+      z-index: 1;
+    }
 
-      @keyframes corePulse {
-        0%, 100% {
-          opacity: 0.45;
-          r: 18;
-        }
-        50% {
-          opacity: 0.9;
-          r: 23;
-        }
-      }
+    /* Navigation */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(11, 13, 16, 0.78);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border-hairline);
+    }
 
-      @keyframes shimmerBorder {
-        0% {
-          background-position: 0% 50%;
-        }
-        50% {
-          background-position: 100% 50%;
-        }
-        100% {
-          background-position: 0% 50%;
-        }
-      }
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+      gap: 16px;
+    }
 
-      /* Top Sticky Navbar */
-      .navbar {
-        position: sticky;
-        top: 0;
-        z-index: 50;
-        background: rgba(12, 10, 10, 0.86);
-        backdrop-filter: blur(12px);
-        border-bottom: 1px solid var(--border-iron);
-        padding: 0.85rem 2rem;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-      }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.05rem;
+      letter-spacing: -0.02em;
+    }
 
-      .nav-brand {
-        display: flex;
-        align-items: center;
-        gap: 0.65rem;
-        font-weight: 800;
-        letter-spacing: 0.06em;
-        color: var(--text-main);
-        text-decoration: none;
-        font-size: 0.95rem;
-      }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 0.9rem;
+      color: var(--text-secondary);
+    }
 
-      .nav-brand span.tag {
-        font-size: 0.7rem;
-        padding: 0.12rem 0.45rem;
-        border-radius: 4px;
-        background: rgba(200, 75, 32, 0.2);
-        border: 1px solid var(--border-rust);
-        color: var(--rust-ember);
-      }
+    .nav-links a:hover {
+      color: var(--text-primary);
+    }
 
+    .nav-cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-light);
+      font-size: 0.85rem;
+      font-weight: 500;
+      transition: background 150ms ease, border-color 150ms ease, transform 120ms ease;
+    }
+
+    .nav-cta:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--accent-blue);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 72px 0 48px;
+      text-align: center;
+    }
+
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-light);
+      color: var(--text-secondary);
+      font-size: 0.78rem;
+      font-family: 'JetBrains Mono', monospace;
+      margin-bottom: 22px;
+    }
+
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent-green);
+      box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55);
+      animation: pulse-ring 2.2s infinite;
+    }
+
+    @keyframes pulse-ring {
+      0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55); }
+      70% { box-shadow: 0 0 0 8px rgba(34, 197, 94, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+    }
+
+    .hero h1 {
+      font-size: clamp(2.25rem, 5vw, 3.75rem);
+      font-weight: 800;
+      letter-spacing: -0.035em;
+      line-height: 1.08;
+      max-width: 820px;
+      margin: 0 auto 18px;
+      background: linear-gradient(180deg, #FFFFFF 0%, #B8C2D1 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero p {
+      font-size: clamp(1rem, 1.8vw, 1.16rem);
+      color: var(--text-secondary);
+      max-width: 650px;
+      margin: 0 auto 30px;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 48px;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 22px;
+      border-radius: 10px;
+      background: var(--accent-blue);
+      color: #fff;
+      font-weight: 600;
+      font-size: 0.94rem;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 10px 30px rgba(59, 130, 246, 0.28);
+      transition: transform 140ms ease, filter 140ms ease;
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.08);
+      transform: translateY(-1px);
+    }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 22px;
+      border-radius: 10px;
+      background: var(--bg-card);
+      color: var(--text-primary);
+      font-weight: 600;
+      font-size: 0.94rem;
+      border: 1px solid var(--border-light);
+      transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+    }
+
+    .btn-secondary:hover {
+      background: var(--bg-card-hover);
+      border-color: rgba(255, 255, 255, 0.24);
+      transform: translateY(-1px);
+    }
+
+    /* Interactive Studio Mockup */
+    .studio-window {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-light);
+      border-radius: 14px;
+      overflow: hidden;
+      text-align: left;
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.65), 0 0 60px rgba(59, 130, 246, 0.08);
+    }
+
+    .studio-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: #0E1117;
+      border-bottom: 1px solid var(--border-hairline);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .studio-tabs {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.8rem;
+    }
+
+    .studio-tab {
+      padding: 4px 10px;
+      border-radius: 6px;
+      color: var(--text-secondary);
+    }
+
+    .studio-tab.active {
+      background: var(--accent-blue);
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .studio-telemetry {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .studio-body {
+      display: grid;
+      grid-template-columns: 205px minmax(0, 1fr) 265px;
+      min-height: 390px;
+    }
+
+    .mock-sidebar {
+      background: #0D1016;
+      border-right: 1px solid var(--border-hairline);
+      padding: 14px 12px;
+      font-size: 0.78rem;
+    }
+
+    .mock-section-label {
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin: 12px 0 6px;
+    }
+
+    .mock-item {
+      padding: 6px 8px;
+      border-radius: 6px;
+      color: var(--text-secondary);
+      margin-bottom: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .mock-item.active {
+      background: var(--bg-card-hover);
+      color: var(--text-primary);
+      border-left: 2px solid var(--accent-blue);
+    }
+
+    .mock-chat {
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      background: var(--bg-canvas);
+      min-width: 0;
+    }
+
+    .mock-prompt-row {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .mock-prompt-bubble {
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.84rem;
+      max-width: 82%;
+    }
+
+    .thinking-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .thinking-pill {
+      position: relative;
+      overflow: hidden;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--bg-card);
+      border: 1px solid rgba(59, 130, 246, 0.38);
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .thinking-pill::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(105deg, transparent 20%, rgba(59, 130, 246, 0.28) 50%, transparent 80%);
+      transform: translateX(-100%);
+      animation: shimmer 1.8s infinite;
+    }
+
+    @keyframes shimmer {
+      100% { transform: translateX(100%); }
+    }
+
+    .stream-box {
+      background: var(--bg-panel);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 0.81rem;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--text-secondary);
+      min-height: 118px;
+    }
+
+    .cursor-blink {
+      display: inline-block;
+      width: 7px;
+      height: 14px;
+      background: var(--accent-blue);
+      vertical-align: middle;
+      margin-left: 3px;
+      animation: blink 0.9s steps(2, start) infinite;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0; }
+    }
+
+    .mock-composer {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-light);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .preset-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .preset-btn {
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      color: var(--text-secondary);
+      font-size: 0.72rem;
+      padding: 4px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-family: 'Inter', sans-serif;
+      transition: all 140ms ease;
+    }
+
+    .preset-btn.active, .preset-btn:hover {
+      border-color: var(--accent-blue);
+      color: var(--text-primary);
+      background: var(--accent-blue-soft);
+    }
+
+    .mock-inspector {
+      background: #0D1016;
+      border-left: 1px solid var(--border-hairline);
+      padding: 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .subagent-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 0.76rem;
+    }
+
+    .subagent-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+
+    .subagent-title {
+      font-weight: 600;
+      color: var(--text-primary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .badge-status {
+      font-size: 0.68rem;
+      font-family: 'JetBrains Mono', monospace;
+      flex-shrink: 0;
+    }
+
+    /* Sections */
+    section {
+      padding: 64px 0;
+    }
+
+    .section-head {
+      margin-bottom: 32px;
+    }
+
+    .section-kicker {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.76rem;
+      color: var(--accent-blue);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 8px;
+    }
+
+    .section-head h2 {
+      font-size: clamp(1.6rem, 3vw, 2.2rem);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+    }
+
+    /* Bento Grid */
+    .bento-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .bento-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: 12px;
+      padding: 24px;
+      transition: border-color 180ms ease, transform 180ms ease, background 180ms ease;
+    }
+
+    .bento-card:hover {
+      border-color: rgba(59, 130, 246, 0.45);
+      background: var(--bg-card-hover);
+      transform: translateY(-2px);
+    }
+
+    .bento-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--accent-blue-soft);
+      color: var(--accent-blue);
+      margin-bottom: 14px;
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 600;
+      font-size: 0.88rem;
+    }
+
+    .bento-card h3 {
+      font-size: 1.08rem;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+
+    .bento-card p {
+      color: var(--text-secondary);
+      font-size: 0.92rem;
+    }
+
+    /* Workflow Stepper */
+    .stepper-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .step-btn {
+      text-align: left;
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: 10px;
+      padding: 14px 16px;
+      cursor: pointer;
+      color: var(--text-secondary);
+      transition: all 160ms ease;
+    }
+
+    .step-btn.active {
+      border-color: var(--accent-blue);
+      background: var(--bg-card-hover);
+      color: var(--text-primary);
+    }
+
+    .step-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.72rem;
+      color: var(--accent-blue);
+      margin-bottom: 4px;
+      display: block;
+    }
+
+    .step-detail {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-light);
+      border-radius: 12px;
+      padding: 20px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    /* Quickstart */
+    .quickstart-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .code-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    .code-card pre {
+      margin-top: 12px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-hairline);
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 0.8rem;
+      color: #D1D5DB;
+      overflow-x: auto;
+    }
+
+    /* Reveal Animation */
+    .reveal {
+      opacity: 0;
+      transform: translateY(14px);
+      transition: opacity 420ms ease, transform 420ms ease;
+    }
+
+    .reveal.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    footer {
+      border-top: 1px solid var(--border-hairline);
+      padding: 28px 0 40px;
+      color: var(--text-muted);
+      font-size: 0.86rem;
+    }
+
+    .footer-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    .footer-links a:hover {
+      color: var(--text-primary);
+    }
+
+    @media (max-width: 960px) {
+      .studio-body {
+        grid-template-columns: 1fr;
+      }
+      .mock-sidebar, .mock-inspector {
+        display: none;
+      }
+      .stepper-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 720px) {
       .nav-links {
-        display: flex;
-        gap: 1.4rem;
-        align-items: center;
-        flex-wrap: wrap;
+        display: none;
       }
+      .bento-grid, .quickstart-grid, .stepper-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient-grid"></div>
 
-      .nav-links a {
-        color: var(--text-dim);
-        text-decoration: none;
-        font-size: 0.82rem;
-        font-weight: 500;
-        transition: color 0.15s ease;
-      }
-
-      .nav-links a:hover {
-        color: var(--rust-ember);
-      }
-
-      .container {
-        max-width: 1160px;
-        margin: 0 auto;
-        padding: 0 1.5rem;
-      }
-
-      /* Hero Section */
-      .hero {
-        padding: 4.5rem 0 3.5rem;
-        display: grid;
-        grid-template-columns: 230px 1fr;
-        gap: 3rem;
-        align-items: center;
-      }
-
-      @media (max-width: 820px) {
-        .hero {
-          grid-template-columns: 1fr;
-          text-align: center;
-          justify-items: center;
-        }
-      }
-
-      .emblem-box {
-        width: 220px;
-        height: 220px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        animation: floatSlow 5s ease-in-out infinite, pulseGlow 4s ease-in-out infinite;
-      }
-
-      .gauge-needle {
-        transform-origin: 120px 120px;
-        animation: gaugeSweep 3.6s ease-in-out infinite;
-      }
-
-      .molten-core {
-        animation: corePulse 2.8s ease-in-out infinite;
-      }
-
-      .hero-eyebrow {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.5rem;
-        font-size: 0.74rem;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.12em;
-        color: var(--rust-ember);
-        background: rgba(200, 75, 32, 0.14);
-        border: 1px solid var(--border-rust);
-        padding: 0.28rem 0.75rem;
-        border-radius: 999px;
-        margin-bottom: 0.9rem;
-      }
-
-      .hero h1 {
-        font-size: 3.1rem;
-        font-weight: 900;
-        letter-spacing: -0.02em;
-        line-height: 1.08;
-        margin-bottom: 0.9rem;
-        background: linear-gradient(95deg, #ffffff 0%, #f4cbb8 55%, #f26c3a 100%);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-      }
-
-      .hero p {
-        font-size: 1.02rem;
-        color: var(--text-dim);
-        max-width: 680px;
-        margin-bottom: 1.5rem;
-      }
-
-      .btn-row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.8rem;
-      }
-
-      @media (max-width: 820px) {
-        .btn-row {
-          justify-content: center;
-        }
-      }
-
-      .btn-primary {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.5rem;
-        background: linear-gradient(135deg, #d95326 0%, #9e3411 100%);
-        color: #fff;
-        font-weight: 700;
-        font-size: 0.88rem;
-        padding: 0.78rem 1.35rem;
-        border-radius: 9px;
-        text-decoration: none;
-        border: 1px solid var(--rust-ember);
-        box-shadow: 0 8px 24px rgba(200, 75, 32, 0.35);
-        transition: transform 0.15s ease, box-shadow 0.15s ease;
-      }
-
-      .btn-primary:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 12px 30px rgba(242, 108, 58, 0.5);
-      }
-
-      .btn-secondary {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.5rem;
-        background: var(--bg-card);
-        color: var(--text-main);
-        font-weight: 600;
-        font-size: 0.88rem;
-        padding: 0.78rem 1.25rem;
-        border-radius: 9px;
-        text-decoration: none;
-        border: 1px solid var(--border-iron);
-        transition: border-color 0.15s ease, background 0.15s ease;
-      }
-
-      .btn-secondary:hover {
-        border-color: var(--rust-bright);
-        background: var(--bg-elevated);
-      }
-
-      /* Section Headings */
-      .section {
-        padding: 3.5rem 0;
-        border-top: 1px solid var(--border-iron);
-      }
-
-      .section-header {
-        margin-bottom: 2rem;
-      }
-
-      .section-tag {
-        font-size: 0.72rem;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.14em;
-        color: var(--rust-bright);
-        display: block;
-        margin-bottom: 0.35rem;
-      }
-
-      .section-title {
-        font-size: 1.85rem;
-        font-weight: 800;
-        color: var(--text-main);
-        margin-bottom: 0.45rem;
-      }
-
-      .section-desc {
-        color: var(--text-dim);
-        font-size: 0.94rem;
-        max-width: 740px;
-      }
-
-      /* Interactive Studio Mockup */
-      .studio-mockup {
-        background: #0e0e10;
-        border: 1px solid var(--border-rust);
-        border-radius: 14px;
-        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75), 0 0 40px rgba(200, 75, 32, 0.12);
-        overflow: hidden;
-        display: grid;
-        grid-template-columns: 230px 1fr 270px;
-        min-height: 440px;
-      }
-
-      @media (max-width: 960px) {
-        .studio-mockup {
-          grid-template-columns: 1fr;
-        }
-      }
-
-      .mock-sidebar {
-        background: #131316;
-        border-right: 1px solid #232329;
-        padding: 0.9rem;
-        display: flex;
-        flex-direction: column;
-        gap: 0.65rem;
-        font-size: 0.78rem;
-      }
-
-      .mock-btn-new {
-        background: #1c1c21;
-        border: 1px solid #2e2e36;
-        color: #ececef;
-        padding: 0.45rem 0.7rem;
-        border-radius: 7px;
-        font-weight: 600;
-        text-align: left;
-      }
-
-      .mock-tree-group {
-        margin-top: 0.4rem;
-        display: flex;
-        flex-direction: column;
-        gap: 0.25rem;
-      }
-
-      .mock-tree-title {
-        font-size: 0.72rem;
-        color: #8e8e98;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-      }
-
-      .mock-conv {
-        padding: 0.38rem 0.55rem;
-        border-radius: 6px;
-        color: #a0a0ab;
-        display: flex;
-        justify-content: space-between;
-      }
-
-      .mock-conv.active {
-        background: #232329;
-        color: #fff;
-        font-weight: 600;
-      }
-
-      .mock-center {
-        padding: 1.1rem 1.4rem;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        gap: 1rem;
-      }
-
-      .mock-bubble {
-        align-self: flex-end;
-        background: #232329;
-        border: 1px solid #32323b;
-        padding: 0.55rem 0.85rem;
-        border-radius: 10px;
-        font-size: 0.81rem;
-        color: #f4f4f6;
-      }
-
-      .mock-thought {
-        background: rgba(242, 108, 58, 0.08);
-        border-left: 3px solid var(--rust-bright);
-        padding: 0.6rem 0.85rem;
-        border-radius: 0 8px 8px 0;
-        font-size: 0.77rem;
-        color: #d4c5be;
-      }
-
-      .mock-step {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        font-size: 0.77rem;
-        color: #a1a1aa;
-        padding: 0.25rem 0;
-      }
-
-      .mock-composer {
-        background: #18181c;
-        border: 1px solid #2d2d35;
-        border-radius: 10px;
-        padding: 0.65rem 0.85rem;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        font-size: 0.76rem;
-        color: #8e8e98;
-      }
-
-      .mock-right {
-        background: #131316;
-        border-left: 1px solid #232329;
-        padding: 0.9rem;
-        display: flex;
-        flex-direction: column;
-        gap: 0.65rem;
-        font-size: 0.78rem;
-      }
-
-      .mock-card {
-        background: #19191d;
-        border: 1px solid #282830;
-        border-radius: 9px;
-        padding: 0.7rem;
-      }
-
-      /* Feature Cards Grid */
-      .feature-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-        gap: 1.15rem;
-      }
-
-      .feature-card {
-        background: var(--bg-card);
-        border: 1px solid var(--border-iron);
-        border-radius: 12px;
-        padding: 1.35rem;
-        transition: transform 0.16s ease, border-color 0.16s ease;
-        position: relative;
-        overflow: hidden;
-      }
-
-      .feature-card::before {
-        content: "";
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        height: 3px;
-        background: linear-gradient(90deg, var(--rust-core), var(--rust-ember));
-        opacity: 0.75;
-      }
-
-      .feature-card:hover {
-        transform: translateY(-3px);
-        border-color: var(--border-rust);
-      }
-
-      .feature-icon {
-        font-size: 1.4rem;
-        margin-bottom: 0.55rem;
-        display: inline-block;
-      }
-
-      .feature-card h3 {
-        font-size: 1.04rem;
-        margin-bottom: 0.45rem;
-        color: var(--text-main);
-      }
-
-      .feature-card p {
-        font-size: 0.85rem;
-        color: var(--text-dim);
-      }
-
-      /* Interactive 1-Click AI Model Hub Preview */
-      .filter-tabs {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem;
-        margin-bottom: 1.25rem;
-      }
-
-      .filter-tab {
-        background: var(--bg-card);
-        border: 1px solid var(--border-iron);
-        color: var(--text-dim);
-        padding: 0.45rem 0.9rem;
-        border-radius: 999px;
-        font-size: 0.8rem;
-        font-weight: 600;
-        cursor: pointer;
-        transition: all 0.15s ease;
-      }
-
-      .filter-tab:hover,
-      .filter-tab.active {
-        background: rgba(200, 75, 32, 0.2);
-        color: var(--rust-ember);
-        border-color: var(--rust-bright);
-      }
-
-      .models-showcase-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
-        gap: 1rem;
-      }
-
-      .model-card {
-        background: var(--bg-card);
-        border: 1px solid var(--border-iron);
-        border-radius: 11px;
-        padding: 1.1rem;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        gap: 0.7rem;
-      }
-
-      .badge-row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.35rem;
-      }
-
-      .badge {
-        font-size: 0.69rem;
-        font-weight: 700;
-        padding: 0.15rem 0.5rem;
-        border-radius: 5px;
-      }
-
-      .badge.coding {
-        background: rgba(56, 189, 248, 0.15);
-        color: #7dd3fc;
-        border: 1px solid rgba(56, 189, 248, 0.35);
-      }
-
-      .badge.uncensored {
-        background: rgba(248, 113, 113, 0.16);
-        color: #fca5a5;
-        border: 1px solid rgba(248, 113, 113, 0.4);
-      }
-
-      .badge.reasoning {
-        background: rgba(192, 132, 252, 0.16);
-        color: #d8b4fe;
-        border: 1px solid rgba(192, 132, 252, 0.35);
-      }
-
-      .badge.gpu {
-        background: rgba(74, 222, 128, 0.14);
-        color: #86efac;
-        border: 1px solid rgba(74, 222, 128, 0.35);
-      }
-
-      /* Install Guide Boxes */
-      .install-grid {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 1.2rem;
-      }
-
-      @media (max-width: 720px) {
-        .install-grid {
-          grid-template-columns: 1fr;
-        }
-      }
-
-      .install-card {
-        background: var(--bg-card);
-        border: 1px solid var(--border-iron);
-        border-left: 4px solid var(--rust-bright);
-        border-radius: 10px;
-        padding: 1.3rem;
-      }
-
-      .install-card h4 {
-        font-size: 1rem;
-        margin-bottom: 0.45rem;
-        color: var(--text-main);
-      }
-
-      .install-card p {
-        font-size: 0.85rem;
-        color: var(--text-dim);
-      }
-
-      .footer {
-        border-top: 1px solid var(--border-iron);
-        padding: 2rem 0;
-        margin-top: 3rem;
-        font-size: 0.8rem;
-        color: var(--text-muted);
-        display: flex;
-        justify-content: space-between;
-        flex-wrap: wrap;
-        gap: 1rem;
-      }
-    </style>
-  </head>
-  <body>
-    <nav class="navbar">
-      <a href="#" class="nav-brand">
-        <span>OXIDE STUDIO</span>
-        <span class="tag">Fe2O3 // v0.1.0</span>
+  <header>
+    <div class="container nav-inner">
+      <a href="#" class="brand">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="#3B82F6" stroke-width="1.8" fill="rgba(59,130,246,0.12)" />
+          <circle cx="12" cy="12" r="3" fill="#F3F4F6" />
+        </svg>
+        <span>Oxide Studio</span>
       </a>
-      <div class="nav-links">
-        <a href="#models">1-Click AI Store</a>
-        <a href="#subagents">Subagents &amp; Governor</a>
-        <a href="#mcp">MCP Protocol</a>
-        <a href="#install">How to Open</a>
-        <a
-          href="https://github.com/Hanzkii/Oxide"
-          target="_blank"
-          rel="noreferrer"
-          >GitHub [->]</a
-        >
-      </div>
-    </nav>
 
-    <div class="container">
-      <!-- ==================== HERO ==================== -->
-      <section class="hero">
-        <div class="emblem-box">
-          <!-- Animated Rusted Cast-Iron Pipe & Pressurized Valve Emblem -->
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 240 240"
-            width="210"
-            height="210"
-          >
-            <defs>
-              <linearGradient
-                id="cast-iron"
-                x1="0%"
-                y1="0%"
-                x2="100%"
-                y2="100%"
-              >
-                <stop offset="0%" stop-color="#332925" />
-                <stop offset="50%" stop-color="#1d1715" />
-                <stop offset="100%" stop-color="#110d0c" />
-              </linearGradient>
-              <linearGradient
-                id="rust-heavy"
-                x1="0%"
-                y1="0%"
-                x2="85%"
-                y2="100%"
-              >
-                <stop offset="0%" stop-color="#f26c3a" />
-                <stop offset="40%" stop-color="#b8431b" />
-                <stop offset="80%" stop-color="#6e220c" />
-                <stop offset="100%" stop-color="#3d1307" />
-              </linearGradient>
-              <linearGradient
-                id="pipe-barrel"
-                x1="0%"
-                y1="0%"
-                x2="0%"
-                y2="100%"
-              >
-                <stop offset="0%" stop-color="#4d3b34" />
-                <stop offset="25%" stop-color="#b8461d" />
-                <stop offset="50%" stop-color="#e05a2b" />
-                <stop offset="80%" stop-color="#61210d" />
-                <stop offset="100%" stop-color="#241916" />
-              </linearGradient>
-            </defs>
+      <nav class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#workflow">Workflow</a>
+        <a href="#quickstart">Quickstart</a>
+        <a href="https://github.com/Hanzkii/Oxide/releases/latest" target="_blank" rel="noopener">Releases</a>
+      </nav>
 
-            <!-- Outer Octagonal Cast-Iron Flange -->
-            <polygon
-              points="72,14 168,14 226,72 226,168 168,226 72,226 14,168 14,72"
-              fill="url(#cast-iron)"
-              stroke="#7a2e15"
-              stroke-width="4"
-            />
-            <!-- Rust Patina Crust -->
-            <path
-              d="M74,18 L155,18 C140,36 110,28 85,44 C60,55 34,80 18,95 L18,74 Z"
-              fill="url(#rust-heavy)"
-              opacity="0.82"
-            />
-            <path
-              d="M222,130 L222,166 L166,222 L115,222 C135,198 165,195 182,172 C198,150 205,135 222,130 Z"
-              fill="url(#rust-heavy)"
-              opacity="0.86"
-            />
-            <!-- Horizontal & Vertical Intersecting Rusted Pipes -->
-            <rect
-              x="22"
-              y="88"
-              width="196"
-              height="64"
-              rx="6"
-              fill="url(#pipe-barrel)"
-              stroke="#3b170b"
-              stroke-width="3"
-            />
-            <rect
-              x="88"
-              y="22"
-              width="64"
-              height="196"
-              rx="6"
-              fill="url(#pipe-barrel)"
-              stroke="#3b170b"
-              stroke-width="3"
-            />
-            <!-- Central Pressurized Valve Ring -->
-            <circle
-              cx="120"
-              cy="120"
-              r="62"
-              fill="url(#cast-iron)"
-              stroke="#d45b2c"
-              stroke-width="5"
-            />
-            <circle
-              cx="120"
-              cy="120"
-              r="42"
-              fill="#0d0a09"
-              stroke="#8a2c0f"
-              stroke-width="4"
-            />
-            <!-- Glowing Molten Core -->
-            <circle
-              class="molten-core"
-              cx="120"
-              cy="120"
-              r="20"
-              fill="#f26c3a"
-            />
-            <!-- Animated Pressure Gauge Needle -->
-            <g class="gauge-needle">
-              <line
-                x1="120"
-                y1="120"
-                x2="120"
-                y2="84"
-                stroke="#ff944d"
-                stroke-width="4"
-                stroke-linecap="round"
-              />
-              <circle cx="120" cy="120" r="7" fill="#ff944d" />
-            </g>
-            <!-- Rusted Flange Bolts -->
-            <circle cx="120" cy="66" r="5.5" fill="#d45b2c" />
-            <circle cx="120" cy="174" r="5.5" fill="#9e3d1a" />
-            <circle cx="66" cy="120" r="5.5" fill="#b8461d" />
-            <circle cx="174" cy="120" r="5.5" fill="#8a2c0f" />
-            <circle cx="82" cy="82" r="5.5" fill="#d45b2c" />
-            <circle cx="158" cy="82" r="5.5" fill="#a83b16" />
-            <circle cx="82" cy="158" r="5.5" fill="#8a2c0f" />
-            <circle cx="158" cy="158" r="5.5" fill="#c95227" />
-          </svg>
-        </div>
-
-        <div>
-          <div class="hero-eyebrow">
-            <span>RUST + TAURI V2 DESKTOP AGENT IDE</span>
-          </div>
-          <h1>OXIDE STUDIO</h1>
-          <p>
-            An autonomous, local-first AI software engineering studio.
-            Manage multiple project
-            folders, save persistent conversations, 1-click install
-            <strong>Coding &amp; Uncensored AI models</strong> from
-            <strong>Ollama &amp; HuggingFace</strong> auto-matched to your PC
-            specs, and orchestrate a Lead Architect AI with hardware-governed
-            Subagents.
-          </p>
-          <div class="btn-row">
-            <a
-              class="btn-primary"
-              href="https://github.com/Hanzkii/Oxide/releases/latest"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Download Windows Installer (.exe)
-            </a>
-            <a class="btn-secondary" href="#models">
-              Explore 1-Click AI Model Store
-            </a>
-            <a
-              class="btn-secondary"
-              href="https://github.com/Hanzkii/Oxide"
-              target="_blank"
-              rel="noreferrer"
-            >
-              GitHub Repository [->]
-            </a>
-          </div>
-        </div>
-      </section>
-
-      <!-- ==================== 1-CLICK AI MODEL STORE ==================== -->
-      <section id="models" class="section">
-        <div class="section-header">
-          <span class="section-tag"
-            >01 // OLLAMA + HUGGINGFACE GGUF INTEGRATION</span
-          >
-          <h2 class="section-title">
-            1-Click AI Model Hub with Auto PC Spec Detection &amp; Uncensored
-            Filters
-          </h2>
-          <p class="section-desc">
-            Oxide automatically detects your CPU, Total/Free RAM, and GPU VRAM
-            to tell you which AI models your PC can run before you click
-            install. Filter by <strong>Coding</strong>,
-            <strong>Uncensored / Abliterated</strong>,
-            <strong>Reasoning (R1)</strong>, or search
-            <strong>HuggingFace Hub Live</strong> to pull any GGUF repository in
-            one click.
-          </p>
-        </div>
-
-        <div class="filter-tabs" id="model-filters">
-          <button class="filter-tab active" data-filter="all">
-            All Featured Models
-          </button>
-          <button class="filter-tab" data-filter="coding_uncensored">
-            Coding + Uncensored
-          </button>
-          <button class="filter-tab" data-filter="coding">
-            Coding Specialists
-          </button>
-          <button class="filter-tab" data-filter="uncensored">
-            Uncensored / Abliterated
-          </button>
-          <button class="filter-tab" data-filter="reasoning">
-            DeepSeek-R1 Reasoning
-          </button>
-        </div>
-
-        <div class="models-showcase-grid" id="model-grid">
-          <div
-            class="model-card"
-            data-tags="coding uncensored coding_uncensored"
-          >
-            <div>
-              <div
-                style="
-                  display: flex;
-                  justify-content: space-between;
-                  align-items: flex-start;
-                "
-              >
-                <strong>Qwen 2.5 Coder 7B (Abliterated)</strong>
-                <span class="badge gpu">8GB+ RAM / 6GB VRAM</span>
-              </div>
-              <div
-                class="mono"
-                style="font-size: 0.72rem; color: var(--text-muted); margin: 4px 0 8px"
-              >
-                hf.co/bartowski/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF
-              </div>
-              <div class="badge-row">
-                <span class="badge coding">Coding</span>
-                <span class="badge uncensored">Uncensored</span>
-              </div>
-              <p
-                style="
-                  font-size: 0.81rem;
-                  color: var(--text-dim);
-                  margin-top: 0.55rem;
-                "
-              >
-                Refusal-abliterated Qwen 2.5 Coder 7B for autonomous software
-                engineering, reverse engineering, binary analysis, and security
-                research.
-              </p>
-            </div>
-          </div>
-
-          <div
-            class="model-card"
-            data-tags="coding uncensored coding_uncensored"
-          >
-            <div>
-              <div
-                style="
-                  display: flex;
-                  justify-content: space-between;
-                  align-items: flex-start;
-                "
-              >
-                <strong>Qwen 2.5 Coder 14B (Abliterated)</strong>
-                <span class="badge gpu">16GB+ RAM / 10GB VRAM</span>
-              </div>
-              <div
-                class="mono"
-                style="font-size: 0.72rem; color: var(--text-muted); margin: 4px 0 8px"
-              >
-                hf.co/bartowski/Qwen2.5-Coder-14B-Instruct-abliterated-GGUF
-              </div>
-              <div class="badge-row">
-                <span class="badge coding">Coding</span>
-                <span class="badge uncensored">Uncensored</span>
-              </div>
-              <p
-                style="
-                  font-size: 0.81rem;
-                  color: var(--text-dim);
-                  margin-top: 0.55rem;
-                "
-              >
-                High-precision 14B Uncensored Lead Architect for multi-file C++,
-                Rust, and TypeScript systems engineering workflows.
-              </p>
-            </div>
-          </div>
-
-          <div
-            class="model-card"
-            data-tags="coding uncensored reasoning coding_uncensored"
-          >
-            <div>
-              <div
-                style="
-                  display: flex;
-                  justify-content: space-between;
-                  align-items: flex-start;
-                "
-              >
-                <strong>DeepSeek-R1 7B / 14B Abliterated</strong>
-                <span class="badge gpu">8-16GB RAM</span>
-              </div>
-              <div
-                class="mono"
-                style="font-size: 0.72rem; color: var(--text-muted); margin: 4px 0 8px"
-              >
-                hf.co/huihui-ai/DeepSeek-R1-Distill-Qwen-7B-abliterated-GGUF
-              </div>
-              <div class="badge-row">
-                <span class="badge coding">Coding</span>
-                <span class="badge uncensored">Uncensored</span>
-                <span class="badge reasoning">Reasoning</span>
-              </div>
-              <p
-                style="
-                  font-size: 0.81rem;
-                  color: var(--text-dim);
-                  margin-top: 0.55rem;
-                "
-              >
-                Combines visible <code>&lt;think&gt;</code> chain-of-thought
-                reasoning with refusal abliteration for unrestricted problem
-                solving.
-              </p>
-            </div>
-          </div>
-
-          <div class="model-card" data-tags="coding">
-            <div>
-              <div
-                style="
-                  display: flex;
-                  justify-content: space-between;
-                  align-items: flex-start;
-                "
-              >
-                <strong>Qwen 2.5 Coder (1.5B / 3B / 7B / 14B / 32B)</strong>
-                <span class="badge gpu">4GB-32GB RAM</span>
-              </div>
-              <div
-                class="mono"
-                style="font-size: 0.72rem; color: var(--text-muted); margin: 4px 0 8px"
-              >
-                qwen2.5-coder:7b | qwen2.5-coder:14b
-              </div>
-              <div class="badge-row">
-                <span class="badge coding">Coding</span>
-                <span class="badge gpu">Fast Subagents</span>
-              </div>
-              <p
-                style="
-                  font-size: 0.81rem;
-                  color: var(--text-dim);
-                  margin-top: 0.55rem;
-                "
-              >
-                Run 14B/32B as your Lead Architect and 1.5B/3B as ultra-fast
-                parallel Subagents for file search and edits.
-              </p>
-            </div>
-          </div>
-
-          <div class="model-card" data-tags="coding uncensored">
-            <div>
-              <div
-                style="
-                  display: flex;
-                  justify-content: space-between;
-                  align-items: flex-start;
-                "
-              >
-                <strong>Dolphin 2.9 Llama-3 8B &amp; Mistral 7B</strong>
-                <span class="badge gpu">8GB RAM / 6GB VRAM</span>
-              </div>
-              <div
-                class="mono"
-                style="font-size: 0.72rem; color: var(--text-muted); margin: 4px 0 8px"
-              >
-                dolphin-llama3:8b | dolphin-mistral:7b
-              </div>
-              <div class="badge-row">
-                <span class="badge coding">Coding</span>
-                <span class="badge uncensored">Uncensored</span>
-              </div>
-              <p
-                style="
-                  font-size: 0.81rem;
-                  color: var(--text-dim);
-                  margin-top: 0.55rem;
-                "
-              >
-                Eric Hartford's uncensored Dolphin models trained on coding,
-                tool calling, and unfiltered instruction datasets.
-              </p>
-            </div>
-          </div>
-
-          <div class="model-card" data-tags="coding reasoning">
-            <div>
-              <div
-                style="
-                  display: flex;
-                  justify-content: space-between;
-                  align-items: flex-start;
-                "
-              >
-                <strong>DeepSeek-R1 (1.5B / 7B / 14B)</strong>
-                <span class="badge gpu">4GB-16GB RAM</span>
-              </div>
-              <div
-                class="mono"
-                style="font-size: 0.72rem; color: var(--text-muted); margin: 4px 0 8px"
-              >
-                deepseek-r1:7b | deepseek-r1:14b
-              </div>
-              <div class="badge-row">
-                <span class="badge coding">Coding</span>
-                <span class="badge reasoning">Reasoning</span>
-              </div>
-              <p
-                style="
-                  font-size: 0.81rem;
-                  color: var(--text-dim);
-                  margin-top: 0.55rem;
-                "
-              >
-                Streams deep step-by-step architectural reasoning directly into
-                Oxide's collapsible <code>Thought for Xs ></code> drawer.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ==================== CORE CAPABILITIES GRID ==================== -->
-      <section id="subagents" class="section">
-        <div class="section-header">
-          <span class="section-tag"
-            >03 // AUTONOMOUS ARCHITECTURE &amp; SUBSYSTEMS</span
-          >
-          <h2 class="section-title">
-            Built for Full-Stack Autonomous Engineering
-          </h2>
-          <p class="section-desc">
-            Every subsystem in Oxide Studio is engineered in Rust + TypeScript
-            to give local AI models the same capabilities as cloud-hosted
-            autonomous coding agents.
-          </p>
-        </div>
-
-        <div class="feature-grid">
-          <div class="feature-card">
-            <span class="feature-icon">[AI]</span>
-            <h3>Hierarchical Lead AI + Fast Subagents</h3>
-            <p>
-              Assign a large reasoning model as your
-              <strong>Lead Architect</strong> to plan tasks and delegate file
-              searches, code edits, and test runs to parallel
-              <strong>Coder, Research, and Tester Subagents</strong> running
-              faster 1.5B-7B models.
-            </p>
-          </div>
-
-          <div class="feature-card">
-            <span class="feature-icon">[SEC]</span>
-            <h3>PC Hardware Resource Governor</h3>
-            <p>
-              Continuously monitors live CPU load, free System RAM, and GPU VRAM
-              via <code>sysinfo</code> and <code>nvidia-smi</code>. Enforces a
-              strict hardware semaphore so subagents never freeze or overload
-              your machine.
-            </p>
-          </div>
-
-          <div class="feature-card">
-            <span class="feature-icon">[MCP]</span>
-            <h3>Model Context Protocol (MCP) Hub</h3>
-            <p>
-              Full JSON-RPC 2.0 client supporting <code>builtin</code> knowledge
-              graphs, <code>stdio</code> servers (<code>npx</code>,
-              <code>uvx</code>, <code>python</code>), and <code>http</code>
-              endpoints with 1-click <code>tools/list</code> discovery.
-            </p>
-          </div>
-
-          <div class="feature-card">
-            <span class="feature-icon">[DIR]</span>
-            <h3>Multi-Project Tree &amp; Native Folder Picker</h3>
-            <p>
-              Click <code>+ Folder</code> to open any directory using the native
-              Windows folder dialog. Switch between projects and saved
-              conversations effortlessly with automatic disk persistence.
-            </p>
-          </div>
-
-          <div class="feature-card">
-            <span class="feature-icon">[JAIL]</span>
-            <h3>Silent Execution &amp; Path Sandbox</h3>
-            <p>
-              All background tools (<code>git</code>, <code>ollama</code>,
-              <code>cargo</code>, <code>npm</code>) run inside a canonical path
-              sandbox with Win32 <code>CREATE_NO_WINDOW</code> so sketchy
-              terminal windows never pop up.
-            </p>
-          </div>
-
-          <div class="feature-card">
-            <span class="feature-icon">[UPD]</span>
-            <h3>1-Click GitHub Self-Updater</h3>
-            <p>
-              Checks <code>Hanzkii/Oxide</code> for new releases or commits on
-              <code>main</code> and installs updates silently in the background
-              with a single click.
-            </p>
-          </div>
-
-          <div class="feature-card">
-            <span class="feature-icon">[FAST]</span>
-            <h3>Hybrid Split Inference &amp; GPU Offloading</h3>
-            <p>
-              Run heavyweight 14B, 32B, and 70B models exceeding physical VRAM by
-              partitioning transformer tensor layers between GPU VRAM and System RAM
-              with real-time layer allocation dials and visual split tracking.
-            </p>
-          </div>
-
-          <div class="feature-card">
-            <span class="feature-icon">[CHAT]</span>
-            <h3>Slash Commands &amp; Side-Queries (/btw)</h3>
-            <p>
-              Type <code>/</code> for an auto-completing command palette including
-              <code>/btw</code> (ask side-questions without file edits), <code>/plan</code>,
-              <code>/subagents</code>, <code>/fix</code>, and <code>/test</code>.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <!-- ==================== DEDICATED MCP PROTOCOL HUB SECTION ==================== -->
-      <section id="mcp" class="section">
-        <div class="section-header">
-          <span class="section-tag"
-            >04 // MODEL CONTEXT PROTOCOL (MCP) JSON-RPC 2.0 HUB</span
-          >
-          <h2 class="section-title">
-            Connect Any External MCP Tool Server to Your Local AI
-          </h2>
-          <p class="section-desc">
-            Oxide Studio includes a native Rust JSON-RPC 2.0 MCP client
-            (<code>src-tauri/src/mcp.rs</code>) that lets your local Ollama and
-            HuggingFace models discover and execute tools from any Model Context
-            Protocol server in one click.
-          </p>
-        </div>
-
-        <div class="feature-grid" style="margin-bottom: 1.25rem">
-          <div class="feature-card">
-            <div class="badge-row" style="margin-bottom: 0.5rem">
-              <span class="badge gpu">BUILTIN TRANSPORT</span>
-            </div>
-            <h3>Built-in Knowledge Graph (<code>oxide-memory</code>)</h3>
-            <p>
-              Ships ready out of the box with zero external dependencies.
-              Provides <code>store_memory</code> and
-              <code>recall_memories</code> tools so your Lead Architect AI can
-              persist architectural notes and project context across tasks.
-            </p>
-          </div>
-
-          <div class="feature-card">
-            <div class="badge-row" style="margin-bottom: 0.5rem">
-              <span class="badge coding">STDIO TRANSPORT</span>
-            </div>
-            <h3>Local Stdio Servers (<code>npx</code> / <code>uvx</code> / <code>python</code>)</h3>
-            <p>
-              Spawns local command-line MCP servers silently in the background
-              (using Win32 <code>CREATE_NO_WINDOW</code>) and communicates over
-              JSON-RPC 2.0 <code>stdin/stdout</code> pipes with automatic
-              <code>initialize</code> and <code>tools/list</code> discovery.
-            </p>
-          </div>
-
-          <div class="feature-card">
-            <div class="badge-row" style="margin-bottom: 0.5rem">
-              <span class="badge reasoning">HTTP JSON-RPC 2.0</span>
-            </div>
-            <h3>Remote &amp; Localhost HTTP Endpoints</h3>
-            <p>
-              Connects to any HTTP JSON-RPC 2.0 MCP endpoint (such as local
-              reverse-engineering bridges, database inspectors, or custom
-              internal APIs) and exposes their schemas to the autonomous agent
-              loop.
-            </p>
-          </div>
-        </div>
-
-        <div class="install-grid">
-          <div class="install-card">
-            <h4>How to Add &amp; Use MCP Servers in Oxide Studio</h4>
-            <p>
-              1. Click <strong>Customizations (MCP)</strong> in the left
-              sidebar.<br />
-              2. Enter a Server ID (e.g. <code>filesystem</code> or
-              <code>memory</code>) and command (e.g.
-              <code>npx -y @modelcontextprotocol/server-memory</code>).<br />
-              3. Click <strong>Discover Tools</strong> to run the JSON-RPC 2.0
-              <code>initialize -> tools/list</code> handshake.<br />
-              4. Toggle the server to <strong>Enabled</strong> - the Lead
-              Architect AI and Subagents can now invoke its tools automatically
-              via <code>call_mcp_tool</code>.
-            </p>
-          </div>
-
-          <div class="install-card">
-            <h4>JSON-RPC 2.0 Handshake &amp; Tool Invocation</h4>
-            <pre
-              style="
-                background: #0d0b0a;
-                border: 1px solid var(--border-iron);
-                padding: 0.75rem;
-                border-radius: 7px;
-                font-size: 0.74rem;
-                color: #f4cbb8;
-                overflow-x: auto;
-                margin-top: 0.35rem;
-              "
-            >{
-  "action": "call_mcp_tool",
-  "server_id": "oxide-memory",
-  "tool_name": "store_memory",
-  "mcp_args": {
-    "key": "architecture_notes",
-    "value": "Lead Architect uses Qwen 14B; Subagents use 7B"
-  }
-}</pre>
-          </div>
-        </div>
-      </section>
-
-      <!-- ==================== HOW TO INSTALL & OPEN ==================== -->
-      <section id="install" class="section">
-        <div class="section-header">
-          <span class="section-tag">05 // QUICK START GUIDE</span>
-          <h2 class="section-title">How to Install &amp; Open Oxide Studio</h2>
-        </div>
-
-        <div class="install-grid">
-          <div class="install-card">
-            <h4>A. Standalone Windows Installer (`.exe`)</h4>
-            <p>
-              1. Visit
-              <a
-                href="https://github.com/Hanzkii/Oxide/releases/latest"
-                style="color: var(--rust-ember)"
-                >GitHub Releases</a
-              >
-              and download <code>Oxide_0.1.0_x64-setup.exe</code> or
-              <code>Oxide-Portable.exe</code>.<br />
-              2. Launch <strong>Oxide Studio</strong>.<br />
-              3. Open <strong>AI Model Hub (1-Click)</strong> in the left
-              sidebar to install your preferred Coding or Uncensored AI model,
-              and click <strong>Update</strong> anytime to pull new releases.
-            </p>
-          </div>
-
-          <div class="install-card">
-            <h4>B. Local Repository Clone (`start-oxide.bat`)</h4>
-            <p>
-              1. Clone the repository:<br />
-              <code>git clone https://github.com/Hanzkii/Oxide.git</code><br />
-              2. Double-click <code>start-oxide.bat</code> (or run
-              <code>npm install &amp;&amp; npm run dev</code>) to launch the
-              studio immediately.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <footer class="footer">
-        <span>OXIDE STUDIO [Fe2O3] // MIT LICENSE</span>
-        <span>
-          <a
-            href="https://github.com/Hanzkii/Oxide"
-            style="color: var(--rust-ember); text-decoration: none"
-            >github.com/Hanzkii/Oxide</a
-          >
-        </span>
-      </footer>
+      <a class="nav-cta" href="https://github.com/Hanzkii/Oxide" target="_blank" rel="noopener">
+        <span>GitHub</span>
+        <span class="mono" style="color: var(--accent-blue);">Hanzkii/Oxide</span>
+      </a>
     </div>
+  </header>
 
-    <script>
-      // Interactive filter tabs for the 1-Click AI Model Store showcase
-      const tabs = document.querySelectorAll("#model-filters .filter-tab");
-      const cards = document.querySelectorAll("#model-grid .model-card");
-      tabs.forEach((tab) => {
-        tab.addEventListener("click", () => {
-          tabs.forEach((t) => t.classList.remove("active"));
-          tab.classList.add("active");
-          const filter = tab.getAttribute("data-filter") || "all";
-          cards.forEach((card) => {
-            const tags = (card.getAttribute("data-tags") || "").split(/\s+/);
-            card.style.display =
-              filter === "all" || tags.includes(filter) ? "flex" : "none";
-          });
-        });
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="hero-badge">
+          <span class="pulse-dot"></span>
+          <span>Native Rust GUI • egui / eframe • Local GGUF + Hybrid Cloud</span>
+        </div>
+        <h1>Local-first autonomous AI coding studio built in Rust.</h1>
+        <p>
+          Decompose complex engineering tasks across a Lead Architect and parallel Worker subagents with hardware-governed concurrency, sandboxed tool execution, and zero Electron bloat.
+        </p>
+
+        <div class="hero-actions">
+          <a class="btn-primary" href="https://github.com/Hanzkii/Oxide/releases/latest" target="_blank" rel="noopener">
+            Download Latest Release
+          </a>
+          <a class="btn-secondary" href="https://github.com/Hanzkii/Oxide" target="_blank" rel="noopener">
+            View on GitHub
+          </a>
+        </div>
+
+        <!-- Interactive Animated Studio Mockup -->
+        <div class="studio-window reveal visible">
+          <div class="studio-topbar">
+            <div class="studio-tabs">
+              <span class="studio-tab active">Chat</span>
+              <span class="studio-tab">Model Hub</span>
+              <span class="studio-tab">Terminal</span>
+            </div>
+            <div class="studio-telemetry">
+              <span>RAM 14.2/32G | VRAM 12G</span>
+              <span style="color: var(--accent-green);">● Engine Online</span>
+            </div>
+          </div>
+
+          <div class="studio-body">
+            <aside class="mock-sidebar">
+              <div class="mock-section-label">Projects</div>
+              <div class="mock-item active">Oxide</div>
+              <div class="mock-item">MyCppEngine</div>
+              <div class="mock-section-label">Conversations</div>
+              <div class="mock-item active">Build CMake C++ Module</div>
+              <div class="mock-item">Audit Sandbox Policy</div>
+              <div class="mock-section-label">Files</div>
+              <div class="mock-item mono">src/main.cpp</div>
+              <div class="mock-item mono">CMakeLists.txt</div>
+              <div class="mock-item mono">build.bat</div>
+            </aside>
+
+            <div class="mock-chat">
+              <div>
+                <div class="mock-prompt-row">
+                  <div class="mock-prompt-bubble">Build and verify the C++ console app with CMake and run tests.</div>
+                </div>
+                <div class="thinking-row" style="margin: 14px 0 10px;">
+                  <span class="thinking-pill">Thinking...</span>
+                  <span class="mono" id="mock-metrics" style="font-size: 0.74rem; color: var(--text-muted);">1.8s • 44.2 tok/s • 99 GPU layers</span>
+                </div>
+                <div class="stream-box" id="stream-output"></div>
+              </div>
+
+              <div class="mock-composer">
+                <div class="preset-group">
+                  <span class="mono" style="font-size: 0.74rem; color: var(--text-muted);" id="active-model-label">qwen2.5-coder-14b-instruct.gguf</span>
+                  <button class="preset-btn" data-preset="Fast 7B" data-model="qwen2.5-coder-7b-instruct.gguf">Fast 7B</button>
+                  <button class="preset-btn active" data-preset="Balanced 14B+7B" data-model="qwen2.5-coder-14b-instruct.gguf">Balanced 14B+7B</button>
+                  <button class="preset-btn" data-preset="Cloud / Max" data-model="claude-3-5-sonnet-latest">Cloud / Max</button>
+                </div>
+                <button class="preset-btn" id="replay-btn" style="border-color: var(--accent-blue); color: var(--text-primary);">Replay Stream</button>
+              </div>
+            </div>
+
+            <aside class="mock-inspector">
+              <div class="mock-section-label" style="margin-top: 0;">Subagents • 3 Active</div>
+              <div class="subagent-card">
+                <div class="subagent-head">
+                  <span class="subagent-title">Architect</span>
+                  <span class="badge-status" id="st-arch" style="color: var(--accent-green);">Done</span>
+                </div>
+                <div style="color: var(--text-secondary);">Mapped CMakeLists.txt &amp; MSVC 18 BuildTools.</div>
+              </div>
+              <div class="subagent-card">
+                <div class="subagent-head">
+                  <span class="subagent-title">CoderSubagent</span>
+                  <span class="badge-status" id="st-coder" style="color: var(--accent-blue);">Running</span>
+                </div>
+                <div style="color: var(--text-secondary);">Writing src/main.cpp &amp; updating build target.</div>
+              </div>
+              <div class="subagent-card">
+                <div class="subagent-head">
+                  <span class="subagent-title">TesterSubagent</span>
+                  <span class="badge-status" id="st-tester" style="color: var(--accent-amber);">Queued</span>
+                </div>
+                <div style="color: var(--text-secondary);">Waiting to run cmake --build build --config Release.</div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="container">
+        <div class="section-head reveal">
+          <div class="section-kicker">Architecture</div>
+          <h2>Engineered for real local autonomy.</h2>
+        </div>
+
+        <div class="bento-grid">
+          <article class="bento-card reveal">
+            <div class="bento-icon">01</div>
+            <h3>Multi-Agent Orchestration</h3>
+            <p>Lead Architect decomposes complex tasks and dispatches parallel Coder, Research, and Tester subagents bounded by your PC's live RAM and VRAM headroom.</p>
+          </article>
+
+          <article class="bento-card reveal">
+            <div class="bento-icon">02</div>
+            <h3>Local &amp; Hybrid Inference</h3>
+            <p>Runs native GGUF models with CUDA, Vulkan/ROCm, DirectML, or CPU offloading alongside Ollama and optional Cloud APIs (Anthropic, OpenAI, Gemini, DeepSeek).</p>
+          </article>
+
+          <article class="bento-card reveal">
+            <div class="bento-icon">03</div>
+            <h3>Sandboxed Workspace Execution</h3>
+            <p>Real file writes, built-in syntax-highlighted diff review (Accept or Revert), and editable CommandPolicy allowlists keep every operation inside your project root.</p>
+          </article>
+
+          <article class="bento-card reveal">
+            <div class="bento-icon">04</div>
+            <h3>Live Hardware Telemetry</h3>
+            <p>Tracks RAM, VRAM, CPU cores, and discovered Windows toolchains (MSVC, CMake, Ninja, Python, Node, Cargo) to auto-tune concurrency and prevent OOM crashes.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="workflow">
+      <div class="container">
+        <div class="section-head reveal">
+          <div class="section-kicker">Execution Pipeline</div>
+          <h2>From prompt to verified build on disk.</h2>
+        </div>
+
+        <div class="stepper-grid reveal" id="stepper">
+          <button class="step-btn active" data-step="0">
+            <span class="step-num">STEP 01</span>
+            <strong>Explore Workspace</strong>
+          </button>
+          <button class="step-btn" data-step="1">
+            <span class="step-num">STEP 02</span>
+            <strong>Architect Plan</strong>
+          </button>
+          <button class="step-btn" data-step="2">
+            <span class="step-num">STEP 03</span>
+            <strong>Parallel Subagents</strong>
+          </button>
+          <button class="step-btn" data-step="3">
+            <span class="step-num">STEP 04</span>
+            <strong>Verify &amp; Build</strong>
+          </button>
+        </div>
+
+        <div class="step-detail reveal" id="step-detail">
+          <div>
+            <h3 id="step-title" style="margin-bottom: 6px;">Explore Workspace</h3>
+            <p id="step-desc" style="color: var(--text-secondary); font-size: 0.94rem;">
+              Silent pre-flight scan maps your active project directory, manifest files, and installed compilers (MSVC, CMake, Python, Node, Cargo) before planning begins.
+            </p>
+          </div>
+          <code class="mono" id="step-cmd" style="background: var(--bg-canvas); border: 1px solid var(--border-hairline); padding: 8px 12px; border-radius: 8px; font-size: 0.8rem; color: var(--accent-cyan);">
+            [PREFLIGHT_WORKSPACE_SCAN]
+          </code>
+        </div>
+      </div>
+    </section>
+
+    <section id="quickstart">
+      <div class="container">
+        <div class="section-head reveal">
+          <div class="section-kicker">Quickstart</div>
+          <h2>Run in seconds on Windows x64.</h2>
+        </div>
+
+        <div class="quickstart-grid">
+          <div class="code-card reveal">
+            <h3>1. Download Binary Installer</h3>
+            <p style="color: var(--text-secondary); font-size: 0.9rem; margin-top: 4px;">
+              Supports NVIDIA CUDA, AMD ROCm / Vulkan, Intel DirectML, and CPU fallback. Windows 10/11 x64, 16 GB+ RAM recommended.
+            </p>
+            <pre><code>Oxide-Setup.exe      # Fast Windows installer
+Oxide-Portable.exe   # Standalone single-file binary</code></pre>
+          </div>
+
+          <div class="code-card reveal">
+            <h3>2. Build From Source (Rust)</h3>
+            <p style="color: var(--text-secondary); font-size: 0.9rem; margin-top: 4px;">
+              Requires Rust stable toolchain and Cargo. Pure native <code class="mono">egui</code> / <code class="mono">eframe</code> desktop binary.
+            </p>
+            <pre><code>git clone https://github.com/Hanzkii/Oxide.git
+cd Oxide
+cargo build --release --manifest-path src-tauri/Cargo.toml</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <span>Oxide Studio — Built in Rust by Hanzkii</span>
+      <div class="footer-links">
+        <a href="https://github.com/Hanzkii/Oxide" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/Hanzkii/Oxide/releases/latest" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/Hanzkii/Oxide/blob/main/docs/GETTING_STARTED.md" target="_blank" rel="noopener">Getting Started</a>
+        <a href="https://github.com/Hanzkii/Oxide/blob/main/docs/WORKSPACE_BLUEPRINT.md" target="_blank" rel="noopener">Architecture</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // Streaming Mockup Animation
+    const streamLines = [
+      "[PREFLIGHT] Found CMake 3.31 + MSVC 14.52 BuildTools",
+      "[PLAN] 1. Update src/main.cpp  2. Configure CMake  3. Run Release build",
+      "$ cmake -B build && cmake --build build --config Release",
+      "[OK] Built build/Release/app.exe in 1.4s (Exit 0)"
+    ];
+    const streamEl = document.getElementById("stream-output");
+    const stCoder = document.getElementById("st-coder");
+    const stTester = document.getElementById("st-tester");
+    let timer = null;
+
+    function runStreamReplay() {
+      if (timer) clearInterval(timer);
+      const full = streamLines.join("\n");
+      let i = 0;
+      stCoder.textContent = "Running";
+      stCoder.style.color = "var(--accent-blue)";
+      stTester.textContent = "Queued";
+      stTester.style.color = "var(--accent-amber)";
+
+      timer = setInterval(() => {
+        i += 3;
+        const slice = full.slice(0, i);
+        streamEl.innerHTML = slice.replace(/\n/g, "<br>") + '<span class="cursor-blink"></span>';
+        if (i > full.length * 0.45) {
+          stCoder.textContent = "Done";
+          stCoder.style.color = "var(--accent-green)";
+          stTester.textContent = "Running";
+          stTester.style.color = "var(--accent-blue)";
+        }
+        if (i >= full.length) {
+          clearInterval(timer);
+          stTester.textContent = "Done";
+          stTester.style.color = "var(--accent-green)";
+        }
+      }, 28);
+    }
+
+    document.getElementById("replay-btn").addEventListener("click", runStreamReplay);
+    runStreamReplay();
+
+    // Model Preset Switcher
+    const modelLabel = document.getElementById("active-model-label");
+    document.querySelectorAll(".preset-btn[data-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".preset-btn[data-preset]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        modelLabel.textContent = btn.dataset.model;
+        runStreamReplay();
       });
-    </script>
-  </body>
+    });
+
+    // Workflow Stepper
+    const steps = [
+      {
+        title: "Explore Workspace",
+        desc: "Silent pre-flight scan maps your active project directory, manifest files, and installed compilers (MSVC, CMake, Python, Node, Cargo) before planning begins.",
+        cmd: "[PREFLIGHT_WORKSPACE_SCAN]"
+      },
+      {
+        title: "Architect Plan",
+        desc: "Lead Architect infers sensible defaults, writes a step-by-step plan inside <think>...</think>, and decomposes subtasks by role.",
+        cmd: "delegate_subagents(sub-1, sub-2)"
+      },
+      {
+        title: "Parallel Subagents",
+        desc: "Coder, Research, and Tester workers execute concurrently inside your project sandbox, governed by live RAM/VRAM limits.",
+        cmd: "write_file -> run_command"
+      },
+      {
+        title: "Verify & Build",
+        desc: "Every command logs real exit codes and stderr to Terminal/Logs, snapshots pre-edit files for diff review, and summarizes verified results.",
+        cmd: "Exit 0 • Diff Ready (Accept / Revert)"
+      }
+    ];
+
+    const stepBtns = document.querySelectorAll(".step-btn");
+    let activeStep = 0;
+
+    function setStep(idx) {
+      activeStep = idx;
+      stepBtns.forEach((b, i) => b.classList.toggle("active", i === idx));
+      document.getElementById("step-title").textContent = steps[idx].title;
+      document.getElementById("step-desc").textContent = steps[idx].desc;
+      document.getElementById("step-cmd").textContent = steps[idx].cmd;
+    }
+
+    stepBtns.forEach((btn) => {
+      btn.addEventListener("click", () => setStep(Number(btn.dataset.step)));
+    });
+
+    setInterval(() => {
+      setStep((activeStep + 1) % steps.length);
+    }, 5000);
+
+    // Scroll Reveal
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("visible");
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12 });
+
+    document.querySelectorAll(".reveal").forEach((el) => observer.observe(el));
+  </script>
+</body>
 </html>
