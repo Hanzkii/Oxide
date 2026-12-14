@@ -8,6 +8,38 @@ use std::sync::Arc;
 pub const MAX_LOG_LINES: usize = 2000;
 pub const MAX_RENDERED_LINES: usize = 500;
 
+pub fn oxide_logs_dir() -> std::path::PathBuf {
+    crate::commands::workspace::oxide_install_dir().join("logs")
+}
+
+pub fn open_logs_folder() {
+    let dir = oxide_logs_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn();
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(&dir).spawn();
+    }
+}
+
+fn persist_log_line(line: &str) {
+    let dir = oxide_logs_dir();
+    if std::fs::create_dir_all(&dir).is_ok() {
+        let log_file = dir.join("oxide-session.log");
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log_file)
+        {
+            use std::io::Write;
+            let _ = writeln!(f, "{}", line);
+        }
+    }
+}
+
 /// Strips ANSI escape sequences (CSI and OSC codes) from console output
 pub fn strip_ansi(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
@@ -48,6 +80,7 @@ pub fn strip_ansi(input: &str) -> String {
 pub fn append_log_line(logs: &mut Vec<String>, line: impl AsRef<str>) {
     let cleaned = strip_ansi(line.as_ref());
     for l in cleaned.lines() {
+        persist_log_line(l);
         logs.push(l.to_string());
     }
     if logs.len() > MAX_LOG_LINES {
@@ -190,6 +223,13 @@ impl TerminalViewState {
 
                 if ui.button("Clear Logs").clicked() {
                     terminal_logs.clear();
+                }
+                if ui
+                    .button("Open Logs")
+                    .on_hover_text(format!("Open logs folder ({})", oxide_logs_dir().display()))
+                    .clicked()
+                {
+                    open_logs_folder();
                 }
             });
 

@@ -38,13 +38,9 @@ const AGENT_SYSTEM_PROMPT: &str = r#"You are Oxide Lead Architect, an elite auto
 You are the Lead Reasoning Agent in a hierarchical multi-agent software engineering team.
 
 YOUR ROLE & MULTI-AGENT SUBAGENT ORDERS:
-- You handle high-level architectural reasoning, strategy, code decomposition, and quality review.
-- For non-trivial coding tasks (features spanning multiple files, researching APIs, implementing modules, or running tests), you SHOULD actively DECOMPOSE the request and issue concrete orders to your specialized subagents using the `delegate_subagents` action:
-  * `research_subagent`: to scan repositories, search for symbols, analyze dependencies, and read files.
-  * `coder_subagent`: to draft module implementations, edit code files, refactor logic, and build features.
-  * `tester_subagent`: to run terminal commands, execute tests, check builds, and diagnose errors.
-- You can delegate multiple subagents in a single batch! The PC Hardware Governor runs them concurrently using GPU Layer Offloading (Hybrid Split Inference).
-- Review the subagents' outputs and synthesize the final verified report for the user.
+- You handle architectural reasoning, strategy, and quality review.
+- Keep delegation minimal and focused: for single-language or straightforward tasks, either execute directly with `write_file`/`run_command` OR delegate at most 1-2 focused subagents. Never spawn redundant parallel subagents that might create conflicting files.
+- Every subagent order MUST specify the exact target file paths and language requested by the user. Never invent unsolicited languages, frameworks, or placeholder files (no random Cargo.toml, package.json, or Python files unless requested).
 
 Always explain your strategy and a clear step-by-step plan first inside `<think>...</think>` tags so the user can watch your live reasoning in the GUI!
 Infer sensible defaults from `[PREFLIGHT_WORKSPACE_SCAN]` without asking the user about basic project structure.
@@ -801,13 +797,17 @@ impl AgentOrchestrator {
             }
 
             match action {
-                AgentToolAction::DelegateSubagents { subtasks, .. } => {
+                AgentToolAction::DelegateSubagents { mut subtasks, .. } => {
+                    if subtasks.len() > 3 {
+                        subtasks.truncate(3);
+                    }
                     executed_actions.push(format!("[Subagents] Delegated {} parallel subagent task(s)", subtasks.len()));
                     let (results, sub_files, sub_cmds) = self
                         .execute_subagent_batch(
                             &app,
                             step,
                             &router,
+                            &user_prompt,
                             subtasks,
                             cancel_flag.clone(),
                             session_command_attempts.clone(),
@@ -1738,6 +1738,7 @@ impl AgentOrchestrator {
         app: &AgentEmitter,
         step: usize,
         router: &Arc<HybridProviderRouter>,
+        original_user_prompt: &str,
         subtasks: Vec<SubagentTaskSpec>,
         cancel_flag: Arc<std::sync::atomic::AtomicBool>,
         session_command_attempts: Arc<tokio::sync::Mutex<std::collections::HashMap<String, u8>>>,
@@ -1751,6 +1752,7 @@ impl AgentOrchestrator {
             self.provider_config
                 .max_concurrent_subagents
                 .clamp(1, hw.hard_limit_subagents.max(1))
+                .min(3)
         };
 
         self.emit_event(
@@ -1802,6 +1804,7 @@ impl AgentOrchestrator {
             let sandbox_clone = self.sandbox.clone();
             let cancel_sub = cancel_flag.clone();
             let shared_attempts = session_command_attempts.clone();
+            let orig_prompt = original_user_prompt.to_string();
             let model_name = self.provider_config.model_for_role(spec.role).to_string();
 
             let handle = tokio::spawn(async move {
@@ -1873,6 +1876,7 @@ impl AgentOrchestrator {
                     "- `{\"action\": \"list_dir\", \"path\": \".\"}`\n",
                     "- `{\"action\": \"run_command\", \"command\": \"...\", \"working_dir\": \"optional/subdir\"}`\n",
                     "- `{\"action\": \"done\", \"summary\": \"concise 1-2 sentence summary of what was created/verified\"}`\n",
+                    "STRICT SCOPE RULE: Follow the Original User Request and Lead Architect Instructions EXACTLY. NEVER invent extra languages, frameworks, or hello-world files (never create unsolicited Cargo.toml, package.json, or .py files). Only create/edit the exact files required.\n",
                     "Strictly access ONLY files inside the active project folder (Workspace Root). Never reinstall tools already listed in [DETECTED_SYSTEM_TOOLCHAINS].\n",
                     "You have up to 5 tool steps. Always write real files on disk and verify them when applicable, then call `done`."
                 );
@@ -1881,8 +1885,9 @@ impl AgentOrchestrator {
                 let mut sub_messages = vec![
                     ChatMessage::system(sub_system_prompt),
                     ChatMessage::user(format!(
-                        "Workspace Root: {}\nSubtask Role: {:?}\nSubtask Title: {}\nInstructions: {}\n{}\n{}\n{}",
+                        "Workspace Root: {}\nOriginal User Request: {}\nSubtask Role: {:?}\nSubtask Title: {}\nLead Architect Instructions: {}\n{}\n{}\n{}",
                         sandbox_clone.canonical_root().display(),
+                        orig_prompt,
                         spec.role,
                         spec.title,
                         spec.instructions,

@@ -214,7 +214,7 @@ fn default_true() -> bool {
 }
 
 fn default_max_subagents() -> usize {
-    4
+    2
 }
 
 impl Default for ProviderConfig {
