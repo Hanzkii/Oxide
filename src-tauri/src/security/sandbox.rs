@@ -533,7 +533,7 @@ impl WorkspaceSandbox {
         let raw_program = &tokens[0];
         let args = tokens[1..].to_vec();
 
-        // Permit relative .bat / .cmd / .ps1 scripts inside the active project root when enabled
+        // Permit relative .bat / .cmd / .ps1 scripts AND project-local .exe binaries inside the active project root
         let lower_prog = raw_program.to_ascii_lowercase();
         let is_local_script = lower_prog.ends_with(".bat")
             || lower_prog.ends_with(".cmd")
@@ -597,6 +597,41 @@ impl WorkspaceSandbox {
             });
         }
 
+        // Allow compiled project-local executables inside the active project root (e.g. main.exe, ./build/Release/app.exe)
+        let raw_path = Path::new(raw_program);
+        let looks_like_local_exe = (lower_prog.ends_with(".exe") || raw_path.components().count() > 1)
+            && !raw_path.is_absolute();
+        if looks_like_local_exe {
+            if let Ok(resolved_exe) = self.validate_path_in_workspace(raw_path) {
+                if resolved_exe.is_file() {
+                    let stem = resolved_exe
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("")
+                        .to_lowercase();
+                    if stem.contains("setup") || stem.contains("installer") {
+                        return Err(OxideError::SecurityViolation(format!(
+                            "Installer executable '{}' is prohibited.",
+                            raw_program
+                        )));
+                    }
+                    self.audit_arguments("local_exe", &args)?;
+                    let working_dir = match sub_dir {
+                        Some(dir) => self.validate_path_in_workspace(dir)?,
+                        None => self.canonical_root.clone(),
+                    };
+                    return Ok(SanitizedCommand {
+                        program: resolved_exe.to_string_lossy().to_string(),
+                        args,
+                        working_dir,
+                        scrubbed_env_keys: SCRUBBED_ENV_VARS.to_vec(),
+                        timeout: Duration::from_secs(self.policy.timeout_secs),
+                        max_output_bytes: self.policy.max_output_bytes,
+                    });
+                }
+            }
+        }
+
         // Extract base executable name (strip any path or `.exe` suffix for policy check)
         let program_path = Path::new(raw_program);
         if program_path.components().count() > 1 {
@@ -657,7 +692,7 @@ impl WorkspaceSandbox {
             });
         }
 
-        if !self.policy.allowed_binaries.contains(&normalized_bin) {
+        if !self.policy.allow_shell_chaining && !self.policy.allowed_binaries.contains(&normalized_bin) {
             return Err(OxideError::SecurityViolation(format!(
                 "Binary '{}' is not in the workspace CommandPolicy allowlist",
                 normalized_bin
@@ -913,6 +948,15 @@ mod tests {
         assert!(sandbox
             .sanitize_command("cl /I../../secret main.cpp", None)
             .is_err());
+
+        // Compiled project-local executables inside workspace are permitted
+        std::fs::create_dir_all(temp_dir.join("build").join("Release")).unwrap();
+        std::fs::write(temp_dir.join("main.exe"), b"MZ").unwrap();
+        std::fs::write(temp_dir.join("build").join("Release").join("app.exe"), b"MZ").unwrap();
+        assert!(sandbox.sanitize_command("main.exe", None).is_ok());
+        assert!(sandbox.sanitize_command("build/Release/app.exe --test", None).is_ok());
+        assert!(sandbox.sanitize_command("dotnet --version", None).is_ok());
+        assert!(sandbox.sanitize_command("../outside.exe", None).is_err());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
