@@ -684,11 +684,29 @@ impl WorkspaceSandbox {
 
     fn audit_arguments(&self, binary: &str, args: &[String]) -> OxideResult<()> {
         for arg in args {
-            // Allow standard Windows cmd.exe short switch flags like /C, /K, /Q, /S
-            if binary == "cmd"
+            // Allow Windows CLI switch flags (e.g. /C, /EHsc, /O2, /p:Configuration=Release)
+            // for Windows toolchain/shell binaries, as long as they don't escape the workspace.
+            let is_win_flag_tool = matches!(
+                binary,
+                "cmd"
+                    | "cl"
+                    | "msbuild"
+                    | "nmake"
+                    | "link"
+                    | "lib"
+                    | "rc"
+                    | "cmake"
+                    | "powershell"
+                    | "pwsh"
+                    | "local_script"
+            );
+            if is_win_flag_tool
                 && arg.starts_with('/')
-                && arg.len() <= 3
-                && arg[1..].chars().all(|c| c.is_ascii_alphabetic())
+                && !arg.starts_with("//")
+                && !arg.contains("..")
+                && !arg.contains(":\\")
+                && !arg.contains(":/")
+                && !arg.contains("\\\\")
             {
                 continue;
             }
@@ -886,6 +904,15 @@ mod tests {
         assert!(sandbox
             .sanitize_command("winget install SomeBrandNewMissingToolXYZ123", None)
             .is_ok());
+        assert!(sandbox
+            .sanitize_command("cl /EHsc /O2 main.cpp", None)
+            .is_ok());
+        assert!(sandbox
+            .sanitize_command("msbuild App.sln /p:Configuration=Release", None)
+            .is_ok());
+        assert!(sandbox
+            .sanitize_command("cl /I../../secret main.cpp", None)
+            .is_err());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
