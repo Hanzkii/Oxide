@@ -2230,8 +2230,9 @@ impl SettingsViewState {
             } else {
                 for entry in &toolchains.tools {
                     ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(8.0_f32, 3.0_f32);
                         ui.label(
-                            egui::RichText::new(entry.name)
+                            egui::RichText::new(format!("{}:", entry.name))
                                 .size(12.5_f32)
                                 .strong()
                                 .color(ACCENT_BLUE),
@@ -2315,6 +2316,7 @@ impl SettingsViewState {
             ];
             for (cmd, desc) in cmds {
                 ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(10.0_f32, 3.0_f32);
                     ui.label(
                         egui::RichText::new(cmd)
                             .size(12.5_f32)
@@ -2328,7 +2330,7 @@ impl SettingsViewState {
                             .color(TEXT_SECONDARY),
                     );
                 });
-                ui.add_space(3.0_f32);
+                ui.add_space(4.0_f32);
             }
         });
     }
