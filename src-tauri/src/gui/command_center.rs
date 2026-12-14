@@ -143,20 +143,6 @@ impl CommandCenterView {
                                     .rounding(Rounding::same(8.0_f32))
                                     .inner_margin(Margin::same(10.0_f32))
                                     .show(ui, |ui| {
-                                        if let Some((el, tok_s, count, ref ph, layers)) =
-                                            turn.thinking_metrics
-                                        {
-                                            ui.label(
-                                                egui::RichText::new(format!(
-                                                    "{:.1}s | {:.1} tok/s | {} tokens | {} | {} GPU layers",
-                                                    el, tok_s, count, ph, layers
-                                                ))
-                                                .color(TEXT_DIM.gamma_multiply(t))
-                                                .small(),
-                                            );
-                                            ui.add_space(4.0_f32);
-                                        }
-
                                         if !turn.thought.is_empty() {
                                             ui.label(
                                                 egui::RichText::new(&turn.thought)
@@ -208,21 +194,11 @@ impl CommandCenterView {
                         Self::render_user_pill(ui, current_running_prompt);
                         ui.add_space(10.0_f32);
 
+                        let _ = thinking_metrics;
                         ui.horizontal(|ui| {
                             Self::paint_thinking_ring(ui, time);
                             ui.add_space(4.0_f32);
                             Self::paint_shimmer_thinking_badge(ui, time);
-                            if let Some((el, tok_s, count, ref ph, _)) = thinking_metrics {
-                                ui.add_space(6.0_f32);
-                                ui.label(
-                                    egui::RichText::new(format!(
-                                        "{:.1}s | {:.1} tok/s | {} tokens | {}",
-                                        el, tok_s, count, ph
-                                    ))
-                                    .color(TEXT_MUTED)
-                                    .small(),
-                                );
-                            }
                         });
 
                         if !current_thought.is_empty() {
