@@ -425,6 +425,21 @@ impl OxideApp {
         let cancel_flag = self.state.cancel_flag.clone();
         cancel_flag.store(false, Ordering::Relaxed);
         let active_ws_path = PathBuf::from(&self.workspace_path);
+        let prior_turns: Vec<(String, String)> = self
+            .conversation_history
+            .iter()
+            .rev()
+            .take(6)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .map(|t| {
+                (
+                    t.user_prompt.clone(),
+                    t.assistant_reply.chars().take(2000).collect::<String>(),
+                )
+            })
+            .collect();
 
         self.tokio_handle.spawn(async move {
             let config = state.provider_config.read().await.clone();
@@ -467,7 +482,9 @@ impl OxideApp {
 
             let mcp_registry = state.mcp_registry.clone();
             let orchestrator = AgentOrchestrator::new(sandbox, config, mcp_registry);
-            let _ = orchestrator.run_autonomous_loop(tx, prompt, cancel_flag).await;
+            let _ = orchestrator
+                .run_autonomous_loop_with_history(tx, prompt, prior_turns, cancel_flag)
+                .await;
         });
     }
 

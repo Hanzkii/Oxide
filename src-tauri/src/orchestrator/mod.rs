@@ -532,6 +532,17 @@ impl AgentOrchestrator {
         user_prompt: String,
         cancel_flag: Arc<std::sync::atomic::AtomicBool>,
     ) -> OxideResult<String> {
+        self.run_autonomous_loop_with_history(emitter, user_prompt, Vec::new(), cancel_flag)
+            .await
+    }
+
+    pub async fn run_autonomous_loop_with_history(
+        &self,
+        emitter: impl Into<AgentEmitter>,
+        user_prompt: String,
+        prior_turns: Vec<(String, String)>,
+        cancel_flag: Arc<std::sync::atomic::AtomicBool>,
+    ) -> OxideResult<String> {
         let app: AgentEmitter = emitter.into();
         let router = Arc::new(HybridProviderRouter::new(self.provider_config.clone()));
         let executor = BoundedTerminalExecutor::new(self.sandbox.clone());
@@ -552,31 +563,43 @@ impl AgentOrchestrator {
         let is_btw_mode = user_prompt.trim().starts_with("/btw");
         let preflight = Self::build_preflight_workspace_scan(self.sandbox.canonical_root());
         let toolchains = crate::security::discover_system_toolchains();
+        let has_prior_turns = !prior_turns.is_empty();
 
-        let mut conversation = vec![
-            ChatMessage::system(AGENT_SYSTEM_PROMPT),
-            ChatMessage::user(format!(
-                "Workspace Root: {}\nPC Hardware Governor: {} ({:.1} GB Free RAM, Max Concurrent Subagents: {})\nTask Model Routing: Architect={}, CoderSubagent={}, ResearchSubagent={}, TesterSubagent={}\n{}\n{}\n{}\n[AVAILABLE_MCP_TOOLS]\n{}\n[/AVAILABLE_MCP_TOOLS]\n{}\nUser Request: {}",
-                self.sandbox.canonical_root().display(),
-                hw.governor_tier,
-                hw.available_ram_gb,
-                effective_max_subagents,
-                self.provider_config.task_routing.architect_model,
-                self.provider_config.task_routing.coder_subagent_model,
-                self.provider_config.task_routing.research_subagent_model,
-                self.provider_config.task_routing.tester_subagent_model,
-                toolchains.summary_block,
-                GLOBAL_TOOLCHAIN_SKILLS,
-                preflight.summary,
-                mcp_tools_summary,
-                if is_btw_mode {
-                    "[MODE: /btw SIDE-QUESTION] Answer the user's question directly and concisely with architectural clarity. Do not call tool actions or edit files."
-                } else {
-                    ""
-                },
-                user_prompt
-            )),
-        ];
+        let mut conversation = vec![ChatMessage::system(AGENT_SYSTEM_PROMPT)];
+        for (prev_user, prev_assistant) in prior_turns {
+            if !prev_user.trim().is_empty() {
+                conversation.push(ChatMessage::user(prev_user));
+            }
+            if !prev_assistant.trim().is_empty() {
+                conversation.push(ChatMessage::assistant(prev_assistant));
+            }
+        }
+        conversation.push(ChatMessage::user(format!(
+            "Workspace Root: {}\nPC Hardware Governor: {} ({:.1} GB Free RAM, Max Concurrent Subagents: {})\nTask Model Routing: Architect={}, CoderSubagent={}, ResearchSubagent={}, TesterSubagent={}\n{}\n{}\n{}\n[AVAILABLE_MCP_TOOLS]\n{}\n[/AVAILABLE_MCP_TOOLS]\n{}\n{}\nUser Request: {}",
+            self.sandbox.canonical_root().display(),
+            hw.governor_tier,
+            hw.available_ram_gb,
+            effective_max_subagents,
+            self.provider_config.task_routing.architect_model,
+            self.provider_config.task_routing.coder_subagent_model,
+            self.provider_config.task_routing.research_subagent_model,
+            self.provider_config.task_routing.tester_subagent_model,
+            toolchains.summary_block,
+            GLOBAL_TOOLCHAIN_SKILLS,
+            preflight.summary,
+            mcp_tools_summary,
+            if has_prior_turns {
+                "[CONVERSATION_MEMORY] Prior turns of this conversation are included above. Inspect or edit existing files from [PREFLIGHT_WORKSPACE_SCAN] rather than recreating files that already exist."
+            } else {
+                ""
+            },
+            if is_btw_mode {
+                "[MODE: /btw SIDE-QUESTION] Answer the user's question directly and concisely with architectural clarity. Do not call tool actions or edit files."
+            } else {
+                ""
+            },
+            user_prompt
+        )));
 
         let mut executed_actions: Vec<String> = Vec::new();
         let mut mutated_files: Vec<String> = Vec::new();
